@@ -1,36 +1,32 @@
 import type { Service } from '../shared/contracts';
 import { groupAllows, sameServiceOrigin } from './policy';
-import { isInternalHost } from './certificate-policy';
 
-type AppRef = Pick<Service, 'id' | 'group'> & Partial<Pick<Service, 'url'>>;
+type AppRef = Pick<Service, 'id' | 'group'> & Partial<Pick<Service, 'url' | 'custom'>>;
+
+/** Lo que Chrome concede sin preguntar: copiar, pantalla completa, puntero y teclado bloqueados, pantalla encendida, trabajo en segundo plano, almacenamiento y elegir parlante. */
+export const CHROME_DEFAULTS: ReadonlySet<string> = new Set(['clipboard-sanitized-write', 'fullscreen', 'pointerLock', 'keyboardLock', 'screen-wake-lock', 'background-sync', 'background-fetch', 'persistent-storage', 'speaker-selection']);
+/** Lo que Chrome pregunta. Una app del catálogo (la elige TI) lo recibe sin preguntar; una página propia, solo el micrófono. */
+export const CHROME_PROMPTS: ReadonlySet<string> = new Set(['media', 'notifications', 'clipboard-read', 'geolocation', 'idle-detection', 'window-management', 'local-fonts', 'storage-access', 'top-level-storage-access', 'local-network-access', 'local-network', 'loopback-network']);
 
 const NONE: ReadonlySet<string> = new Set();
-/** Teams: llamadas (micrófono y cámara), avisos, copiar y pantalla completa. */
-const TEAMS_PERMISSIONS: ReadonlySet<string> = new Set(['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen']);
-/** Outlook y Copilot: micrófono, avisos y copiar. El resto del grupo Microsoft y la red interna: micrófono y copiar. */
-const MAIL_PERMISSIONS: ReadonlySet<string> = new Set(['media', 'notifications', 'clipboard-sanitized-write']);
-const COPY_PERMISSIONS: ReadonlySet<string> = new Set(['media', 'clipboard-sanitized-write']);
-/** Cualquier otra app (catálogo externo o página propia): solo micrófono. */
-const MIC_PERMISSIONS: ReadonlySet<string> = new Set(['media']);
+const CATALOG: ReadonlySet<string> = new Set([...CHROME_DEFAULTS, ...CHROME_PROMPTS]);
+const CUSTOM: ReadonlySet<string> = new Set([...CHROME_DEFAULTS, 'media']);
+const MEDIA_TYPES: ReadonlySet<string> = new Set(['audio', 'video']);
 
-const internal = (service: Partial<Pick<Service, 'url'>> | undefined) => { try { return !!service?.url && isInternalHost(new URL(service.url).hostname); } catch { return false; } };
-
-/** Permisos que puede recibir una app: las del grupo Microsoft según cuál sea; las de la red interna, copiar; todas, micrófono. */
+/** Permisos que puede recibir una app. Lo que no está (dispositivos USB/HID/serie, MIDI, abrir otros programas…) se deniega, como haría Chrome sin un selector. */
 export function permissionsFor(service: AppRef | undefined): ReadonlySet<string> {
   if (!service) return NONE;
-  if (service.group !== 'microsoft') return internal(service) ? COPY_PERMISSIONS : MIC_PERMISSIONS;
-  if (service.id === 'teams') return TEAMS_PERMISSIONS;
-  return service.id === 'outlook' || service.id === 'copilot' ? MAIL_PERMISSIONS : COPY_PERMISSIONS;
+  return service.custom ? CUSTOM : CATALOG;
 }
 
-/** `media` abarca micrófono y cámara: Teams recibe ambos; el resto, solo micrófono y solo desde una vista (no un service worker). */
+/** Micrófono y cámara: solo desde una vista (no un service worker); una página propia, solo micrófono. */
 function mediaAllowed(service: AppRef, mediaTypes: readonly string[] | undefined): boolean {
-  if (service.group === 'microsoft' && service.id === 'teams') return true;
-  return !!service.id && !!mediaTypes?.length && mediaTypes.every(type => type === 'audio');
+  if (!service.id || !mediaTypes?.length) return false;
+  return mediaTypes.every(type => service.custom ? type === 'audio' : MEDIA_TYPES.has(type));
 }
 
 /**
- * Todo se deniega salvo lo anterior, y solo si quien lo pide es un origen https permitido del grupo (o, fuera del grupo, el propio origen de la app).
+ * Se concede lo de permissionsFor solo si quien lo pide es un origen permitido del grupo (o, fuera del grupo, el propio origen de la app).
  * `mediaTypes`: lo que pide un `media` (petición: `mediaTypes`; comprobación: `mediaType`).
  */
 export function permissionAllowed(service: AppRef | undefined, permission: string, requestingUrl: string | undefined, mediaTypes?: readonly string[]): boolean {
@@ -39,7 +35,7 @@ export function permissionAllowed(service: AppRef | undefined, permission: strin
   return service.group ? groupAllows(requestingUrl, service.group) : !!service.url && sameServiceOrigin(requestingUrl, service as Service);
 }
 
-/** Microsoft rechaza el UA de Electron: sin el token de la app ni `Electron/x.y.z` es el de Chrome que lo motoriza. */
+/** Las apps detectan Electron por el UA y cambian (Microsoft lo rechaza; Huly se cree su app de escritorio): sin el token de la app ni `Electron/x.y.z` es el de Chrome. */
 export function sanitizeUserAgent(userAgent: string): string {
   return userAgent
     .replace(/\s+Electron\/[\d.]+/g, '')

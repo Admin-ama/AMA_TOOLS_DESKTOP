@@ -4,8 +4,8 @@ import { basename, dirname } from 'node:path';
 import { createDownloadOrganizer } from './download-organizer';
 import { downloadHistory } from './download-history';
 import { type ApplicationTab, type Service, type AppId, type ServiceState, type Snapshot, type Preferences, type SplitCapture, type FrozenView } from '../shared/contracts';
-import { permissionAllowed, sanitizeUserAgent } from './permissions';
 import { allowedNavigation, allowedDownload, isAuthPopup, popupAllowed, isOAuthRequest, isPdfUrl, sameServiceOrigin, shareableUrl, contentBounds, splitBounds, partitionFor, remotePreferences, catalogOf, groupMembers, windowTarget, sessionBridges } from './policy';
+import { permissionAllowed } from './permissions';
 import { ApplicationTabs } from './application-tabs';
 import { isZoomPercent, PAGE_ZOOM } from '../shared/zoom';
 import { allowInternalCertificate, ignoresCertificateErrors, originWithoutPort, pushSocketFilter } from './certificate-policy';
@@ -23,7 +23,8 @@ const securedSessions = new WeakSet<Electron.Session>();
 const downloads = createDownloadOrganizer({ downloadsDir: () => app.getPath('downloads'), exists: existsSync });
 /** Las sesiones del grupo se comparten entre apps: permisos y descargas se resuelven por vista (webContents), no por sesión. */
 const viewServices = new WeakMap<Electron.WebContents, Service>();
-const sessionGroups = new WeakMap<Electron.Session, Service['group']>();
+/** Sin vista (service worker) rige la app de la sesión: su grupo, o la app misma si la sesión es solo suya. */
+const sessionApps = new WeakMap<Electron.Session, Pick<Service, 'id' | 'group'> & Partial<Pick<Service, 'url' | 'custom'>>>();
 /** Sesiones en disco ("recordar sesión"): al salir se fuerza el guardado de sus cookies, que Chromium escribe con retraso. */
 const storedSessions = new Set<Electron.Session>();
 let flushed = false;
@@ -383,16 +384,13 @@ export class ServiceViewManager {
         callback({ requestHeaders: headers });
       });
     }
-    // Microsoft rechaza el UA de Electron. La sesión no basta: cada webContents copia su UA al crearse.
-    if (service.group) web.setUserAgent(sanitizeUserAgent(web.getUserAgent()));
     if (!securedSessions.has(web.session)) {
-      // Todo denegado, salvo lo que permissions.ts concede a cada app (micrófono a todas) y solo desde su origen o los del grupo.
-      // Sin vista asociada (service worker) solo rige el mínimo del grupo: copiar, sin micrófono.
-      const serviceOf = (wc: Electron.WebContents | null) => (wc ? viewServices.get(wc) : undefined) ?? { id: '', group: sessionGroups.get(web.session) };
+      // Lo que permissions.ts concede (lo de Chrome) y solo desde el origen de la app o los del grupo; el resto, denegado.
+      // Sin vista asociada (service worker) rige la app de la sesión, sin micrófono ni cámara.
+      const serviceOf = (wc: Electron.WebContents | null) => (wc ? viewServices.get(wc) : undefined) ?? sessionApps.get(web.session);
       web.session.setPermissionRequestHandler((wc, permission, callback, details) => callback(permissionAllowed(serviceOf(wc), permission, details.requestingUrl, 'mediaTypes' in details ? details.mediaTypes : undefined)));
       web.session.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => permissionAllowed(serviceOf(wc), permission, requestingOrigin, details.mediaType ? [details.mediaType] : undefined));
       web.session.setDisplayMediaRequestHandler((_request, callback) => callback({})); // Compartir pantalla: no implementado.
-      if (service.group) web.session.setUserAgent(sanitizeUserAgent(web.session.getUserAgent()));
       // Solo se baja del origen de la app (o de destinos del grupo Microsoft). Se guarda sin preguntar en Descargas/AMA Tools/<app>/<tipo>.
       web.session.on('will-download', (event, item, wc) => {
         const owner = wc ? viewServices.get(wc) : undefined;
@@ -422,7 +420,7 @@ export class ServiceViewManager {
         });
         storedSessions.add(web.session);
       }
-      sessionGroups.set(web.session, service.group);
+      sessionApps.set(web.session, service.group ? { id: '', group: service.group } : { id: '', url: service.url, custom: service.custom });
       securedSessions.add(web.session);
     }
     const guard = (event: Electron.Event, target: string) => {
@@ -473,7 +471,6 @@ export class ServiceViewManager {
       popup.on('certificate-error', (event, destination, error, _certificate, callback) => {
         if (allowInternalCertificate(destination, error)) { event.preventDefault(); callback(true); } else callback(false);
       });
-      if (service.group) popup.setUserAgent(sanitizeUserAgent(popup.getUserAgent()));
     });
     web.on('did-start-loading', () => {
       if (entry.disposed) return;

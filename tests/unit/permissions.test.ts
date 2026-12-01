@@ -1,91 +1,78 @@
 import { describe, expect, it } from 'vitest';
 import { SERVICES, customService } from '../../src/main/policy';
-import { permissionAllowed, permissionsFor, sanitizeUserAgent } from '../../src/main/permissions';
+import { CHROME_DEFAULTS, CHROME_PROMPTS, permissionAllowed, permissionsFor, sanitizeUserAgent } from '../../src/main/permissions';
 
 const svc = (id: string) => SERVICES.find(s => s.id === id)!;
 const teams = svc('teams');
 const origins = ['https://teams.microsoft.com/v2/', 'https://teams.cloud.microsoft/', 'https://eu.teams.microsoft.com/', 'https://outlook.office.com/mail/', 'https://m365.cloud.microsoft/', 'https://amatime.sharepoint.com/', 'https://forms.cloud.microsoft/'];
-const TEAMS = ['clipboard-sanitized-write', 'fullscreen', 'media', 'notifications'];
-const INTERNAL = ['huly', 'n8n', 'librechat', 'stirling'];
+const INTERNAL = ['huly', 'n8n', 'librechat', 'stirling', 'metabase'];
+const wiki = customService({ id: 'custom-0a1b2c3d-aaaa', name: 'Wiki', url: 'https://wiki.com/' });
+/** Origen desde el que pide cada app: el suyo (las del grupo Microsoft, cualquiera del grupo). */
+const own = (service: { url: string }) => service.url;
+/** Lo que Chrome bloquea o solo da con un selector de dispositivo que la app no tiene. */
+const NEVER = ['hid', 'usb', 'serial', 'midi', 'midiSysex', 'nfc', 'ar', 'vr', 'hand-tracking', 'display-capture', 'openExternal', 'automatic-fullscreen', 'periodic-background-sync', 'captured-surface-control', 'deprecated-sync-clipboard-read', 'unknown', ''];
 
-describe('permisos del dispositivo', () => {
-  it('cada app del grupo recibe solo lo suyo', () => {
-    expect([...permissionsFor(teams)].sort()).toEqual(TEAMS);
-    for (const id of ['outlook', 'copilot']) expect([...permissionsFor(svc(id))].sort(), id).toEqual(['clipboard-sanitized-write', 'media', 'notifications']);
-    for (const id of ['sharepoint', 'powerautomate', 'forms']) expect([...permissionsFor(svc(id))].sort(), id).toEqual(['clipboard-sanitized-write', 'media']);
+describe('permisos como en Chrome', () => {
+  it('todas las apps, también las páginas propias, reciben lo que Chrome concede sin preguntar', () => {
+    expect([...CHROME_DEFAULTS].sort()).toEqual(['background-fetch', 'background-sync', 'clipboard-sanitized-write', 'fullscreen', 'keyboardLock', 'persistent-storage', 'pointerLock', 'screen-wake-lock', 'speaker-selection']);
+    for (const service of [...SERVICES, wiki]) for (const permission of CHROME_DEFAULTS) expect(permissionAllowed(service, permission, own(service)), service.id + ' ' + permission).toBe(true);
   });
-  it('concede esos permisos desde cualquier origen permitido del grupo', () => {
-    for (const permission of TEAMS) for (const origin of origins) expect(permissionAllowed(teams, permission, origin), permission + ' ' + origin).toBe(true);
-    for (const id of ['outlook', 'copilot']) for (const permission of ['notifications', 'clipboard-sanitized-write']) expect(permissionAllowed(svc(id), permission, origins[3]), id + permission).toBe(true);
-    for (const id of ['sharepoint', 'powerautomate', 'forms']) expect(permissionAllowed(svc(id), 'clipboard-sanitized-write', origins[5]), id).toBe(true);
-  });
-  it('Teams recibe micrófono y cámara para las llamadas', () => {
-    for (const types of [['audio'], ['video'], ['audio', 'video']] as const) expect(permissionAllowed(teams, 'media', origins[0], types), types.join()).toBe(true);
-  });
-  it('Outlook, Copilot y el resto reciben micrófono, pero no cámara ni pantalla completa', () => {
-    for (const id of ['outlook', 'copilot', 'sharepoint', 'powerautomate', 'forms']) {
-      expect(permissionAllowed(svc(id), 'media', svc(id).url, ['audio']), id).toBe(true);
-      for (const types of [['video'], ['audio', 'video'], ['unknown'], [], undefined] as const) expect(permissionAllowed(svc(id), 'media', svc(id).url, types as readonly string[] | undefined), id + String(types)).toBe(false);
-      expect(permissionAllowed(svc(id), 'fullscreen', svc(id).url), id).toBe(false);
-    }
-    for (const id of ['sharepoint', 'powerautomate', 'forms']) expect(permissionAllowed(svc(id), 'notifications', origins[5]), id).toBe(false);
-  });
-  it('sin vista asociada (service worker) no hay micrófono', () => {
-    expect(permissionAllowed({ id: '', group: 'microsoft' }, 'media', origins[3], ['audio'])).toBe(false);
-    expect(permissionAllowed({ id: '', group: 'microsoft' }, 'clipboard-sanitized-write', origins[3])).toBe(true);
-  });
-  it('deniega todo lo demás, incluida la captura de pantalla', () => {
-    for (const permission of ['display-capture', 'geolocation', 'midi', 'midiSysex', 'clipboard-read', 'openExternal', 'hid', 'usb', 'serial', 'pointerLock', 'idle-detection', 'window-management', 'unknown', '']) {
-      for (const service of SERVICES.filter(s => s.group)) expect(permissionAllowed(service, permission, origins[0]), service.id + permission).toBe(false);
+  it('las apps del catálogo reciben además lo que Chrome pregunta: cámara, avisos, leer el portapapeles, ubicación, red local…', () => {
+    expect([...CHROME_PROMPTS].sort()).toEqual(['clipboard-read', 'geolocation', 'idle-detection', 'local-fonts', 'local-network', 'local-network-access', 'loopback-network', 'media', 'notifications', 'storage-access', 'top-level-storage-access', 'window-management']);
+    for (const service of SERVICES) {
+      for (const permission of [...CHROME_PROMPTS].filter(p => p !== 'media')) expect(permissionAllowed(service, permission, own(service)), service.id + ' ' + permission).toBe(true);
+      for (const types of [['audio'], ['video'], ['audio', 'video']]) expect(permissionAllowed(service, 'media', own(service), types), service.id + ' ' + types.join()).toBe(true);
+      expect([...permissionsFor(service)].sort(), service.id).toEqual([...CHROME_DEFAULTS, ...CHROME_PROMPTS].sort());
     }
   });
-  it('deniega los permisos si quien los pide no es un origen permitido del grupo', () => {
+  it('una página propia solo recibe además el micrófono (Chrome preguntaría el resto)', () => {
+    expect([...permissionsFor(wiki)].sort()).toEqual([...CHROME_DEFAULTS, 'media'].sort());
+    expect(permissionAllowed(wiki, 'media', own(wiki), ['audio'])).toBe(true);
+    for (const types of [['video'], ['audio', 'video']]) expect(permissionAllowed(wiki, 'media', own(wiki), types), types.join()).toBe(false);
+    for (const permission of [...CHROME_PROMPTS].filter(p => p !== 'media')) expect(permissionAllowed(wiki, permission, own(wiki)), permission).toBe(false);
+  });
+  it('nadie recibe dispositivos, captura de pantalla ni lo que Chrome bloquea', () => {
+    for (const service of [...SERVICES, wiki]) for (const permission of NEVER) expect(permissionAllowed(service, permission, own(service)), service.id + ' ' + permission).toBe(false);
+  });
+  it('el micrófono y la cámara solo se piden desde una vista y con tipos conocidos', () => {
+    for (const types of [['unknown'], ['audio', 'screen'], [], undefined]) expect(permissionAllowed(svc('huly'), 'media', own(svc('huly')), types), String(types)).toBe(false);
+    // Sin vista asociada (service worker): avisos y copiar sí (push de Outlook), micrófono no.
+    const worker = { id: '', group: 'microsoft' as const };
+    expect(permissionAllowed(worker, 'media', origins[3], ['audio'])).toBe(false);
+    expect(permissionAllowed(worker, 'notifications', origins[3])).toBe(true);
+    expect(permissionAllowed(worker, 'clipboard-sanitized-write', origins[3])).toBe(true);
+    // El service worker de una página propia sigue sin lo que Chrome preguntaría.
+    expect(permissionAllowed({ id: '', url: wiki.url, custom: true }, 'notifications', own(wiki))).toBe(false);
+    expect(permissionAllowed({ id: '', url: svc('huly').url }, 'notifications', own(svc('huly')))).toBe(true);
+  });
+  it('las apps del grupo Microsoft piden desde cualquier origen permitido del grupo', () => {
+    for (const service of SERVICES.filter(s => s.group)) for (const origin of origins) {
+      expect(permissionAllowed(service, 'notifications', origin), service.id + ' ' + origin).toBe(true);
+      expect(permissionAllowed(service, 'media', origin, ['audio', 'video']), service.id + ' ' + origin).toBe(true);
+    }
+  });
+  it('deniega todo si quien lo pide no es un origen permitido del grupo', () => {
     for (const origin of ['https://evil.com/', 'http://teams.microsoft.com/', 'https://teams.microsoft.com.attacker.com/', 'https://evil-office.com/', 'https://othertenant.sharepoint.com/', 'https://user:pw@teams.microsoft.com/', 'http://127.0.0.1:9000/teams', 'not a url', '', undefined]) {
-      expect(permissionAllowed(teams, 'media', origin as string), String(origin)).toBe(false);
+      expect(permissionAllowed(teams, 'media', origin as string, ['audio']), String(origin)).toBe(false);
       expect(permissionAllowed(svc('outlook'), 'notifications', origin as string), String(origin)).toBe(false);
+      expect(permissionAllowed(teams, 'clipboard-sanitized-write', origin as string), String(origin)).toBe(false);
     }
   });
-  it('las apps externas fuera del grupo y las páginas propias solo reciben micrófono, y solo desde su origen', () => {
-    const wiki = customService({ id: 'custom-0a1b2c3d-aaaa', name: 'Wiki', url: 'https://wiki.com/' });
-    for (const service of [...SERVICES.filter(s => !s.group && !INTERNAL.includes(s.id)), wiki]) {
-      expect([...permissionsFor(service)], service.id).toEqual(['media']);
-      expect(permissionAllowed(service, 'media', service.url, ['audio']), service.id).toBe(true);
-      expect(permissionAllowed(service, 'media', service.url, ['video']), service.id).toBe(false);
-      expect(permissionAllowed(service, 'media', 'https://evil.com/', ['audio']), service.id).toBe(false);
-      for (const permission of TEAMS.filter(p => p !== 'media')) expect(permissionAllowed(service, permission, service.url), service.id + permission).toBe(false);
+  it('fuera del grupo, solo desde el propio origen de la app', () => {
+    for (const service of [...SERVICES.filter(s => !s.group), wiki]) {
+      for (const origin of ['https://evil.com/', 'http://172.16.8.74:5678/', 'https://172.16.8.73:9999/', undefined]) {
+        expect(permissionAllowed(service, 'clipboard-sanitized-write', origin as string), service.id + origin).toBe(false);
+        expect(permissionAllowed(service, 'media', origin as string, ['audio']), service.id + origin).toBe(false);
+      }
     }
-  });
-  it('sin app no hay ningún permiso', () => {
-    expect(permissionsFor(undefined).size).toBe(0);
-    expect(permissionAllowed(undefined, 'media', origins[0], ['audio'])).toBe(false);
-  });
-  it('cualquier app del catálogo puede usar el micrófono desde su propio origen', () => {
-    for (const service of SERVICES) expect(permissionAllowed(service, 'media', service.url, ['audio']), service.id).toBe(true);
-  });
-});
-
-describe('apps del catálogo en la red interna (172.16.8.x)', () => {
-  it('pueden copiar al portapapeles y usar el micrófono desde su propio origen', () => {
-    for (const id of INTERNAL) {
-      expect([...permissionsFor(svc(id))].sort(), id).toEqual(['clipboard-sanitized-write', 'media']);
-      expect(permissionAllowed(svc(id), 'clipboard-sanitized-write', svc(id).url + 'c/agentes'), id).toBe(true);
-      expect(permissionAllowed(svc(id), 'media', svc(id).url + 'c/new', ['audio']), id).toBe(true);
-      expect(permissionAllowed(svc(id), 'media', svc(id).url, ['video']), id).toBe(false);
-    }
-  });
-  it('una página propia alojada en la red interna también puede copiar desde su origen', () => {
+    for (const id of INTERNAL) expect(permissionAllowed(svc(id), 'clipboard-read', svc(id).url + 'c/agentes'), id).toBe(true);
     const lan = customService({ id: 'custom-0a1b2c3d-bbbb', name: 'Interna', url: 'https://172.16.8.20/' });
     expect(permissionAllowed(lan, 'clipboard-sanitized-write', 'https://172.16.8.20/x')).toBe(true);
     expect(permissionAllowed(lan, 'clipboard-sanitized-write', 'https://172.16.8.21/x')).toBe(false);
   });
-  it('desde otro origen o pidiendo otra cosa, nada', () => {
-    for (const id of INTERNAL) {
-      for (const origin of ['https://evil.com/', 'http://172.16.8.74:5678/', 'https://172.16.8.73:9999/', undefined]) {
-        expect(permissionAllowed(svc(id), 'clipboard-sanitized-write', origin as string), id + origin).toBe(false);
-        expect(permissionAllowed(svc(id), 'media', origin as string, ['audio']), id + origin).toBe(false);
-      }
-      for (const permission of ['clipboard-read', 'notifications', 'geolocation']) expect(permissionAllowed(svc(id), permission, svc(id).url), id + permission).toBe(false);
-    }
+  it('sin app no hay ningún permiso', () => {
+    expect(permissionsFor(undefined).size).toBe(0);
+    expect(permissionAllowed(undefined, 'clipboard-sanitized-write', origins[0])).toBe(false);
   });
 });
 

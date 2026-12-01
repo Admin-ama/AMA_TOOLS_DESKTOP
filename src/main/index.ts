@@ -32,12 +32,16 @@ import { InstalledApps, enumerateInstalled, systemScanDeps, START_APPS_SCRIPT, S
 import { commandAllowedWhileBlocked, BLOCKED_MESSAGE } from './network-gate';
 import { SPLASH, splashReady } from './splash';
 import { insecureInternalOrigins } from './certificate-policy';
+import { sanitizeUserAgent } from './permissions';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 const taskbarDetails = windowsAppDetails(app.isPackaged, process.execPath, app.getAppPath(), process.resourcesPath, path.join(__dirname, '../assets/amatime.ico'));
 if (process.platform === 'win32') app.setAppUserModelId(taskbarDetails.appId!);
 const testing = !app.isPackaged && process.env.AMA_E2E === '1';
 if (testing && process.env.AMA_TEST_USER_DATA) app.setPath('userData', process.env.AMA_TEST_USER_DATA);
+// Las apps ven el UA de Chrome (sin Electron ni el token de la app) en vistas, ventanas emergentes y service workers:
+// Microsoft rechaza Electron y Huly, si lo ve, se comporta como su app de escritorio (URL fija, sin recargar al actualizarse).
+app.userAgentFallback = sanitizeUserAgent(app.userAgentFallback);
 // Huly, n8n y Stirling son http en la red interna: sin esto no hay contexto seguro y navigator.clipboard no existe.
 const internalHttp = insecureInternalOrigins(SERVICES);
 if (internalHttp.length) app.commandLine.appendSwitch('unsafely-treat-insecure-origin-as-secure', internalHttp.join(','));

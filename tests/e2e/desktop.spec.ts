@@ -1189,6 +1189,16 @@ test('Teams se presenta como Chrome, sin el token de Electron', async () => {
   expect(agent).not.toMatch(/Electron|amatime-tools-desktop/);
 });
 
+test('las apps fuera de Microsoft también se presentan como Chrome (Huly no se cree su app de escritorio)', async () => {
+  await page.evaluate(() => window.portal.activate('huly'));
+  const huly = () => app.evaluate(async ({ webContents }) => {
+    const web = webContents.getAllWebContents().find(w => w.getURL().endsWith('/huly'));
+    return web ? await web.executeJavaScript('navigator.userAgent') as string : '';
+  });
+  await expect.poll(huly).toMatch(/Chrome\//);
+  expect(await huly()).not.toMatch(/Electron|amatime-tools-desktop/);
+});
+
 test('Microsoft 365: el launcher agrupa las apps nuevas por categoría y Copilot va fijado bajo LibreChat', async () => {
   const pinned = await page.evaluate(async () => (await window.portal.snapshot()).preferences.pinned);
   expect(pinned.slice(0, 2)).toEqual(['librechat', 'copilot']);
