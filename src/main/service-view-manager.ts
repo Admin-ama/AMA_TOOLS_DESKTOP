@@ -4,8 +4,8 @@ import { basename, dirname } from 'node:path';
 import { createDownloadOrganizer } from './download-organizer';
 import { downloadHistory } from './download-history';
 import { type ApplicationTab, type Service, type AppId, type ServiceState, type Snapshot, type Preferences, type SplitCapture, type FrozenView } from '../shared/contracts';
-import { allowedNavigation, allowedDownload, isAuthPopup, popupAllowed, isOAuthRequest, isPdfUrl, sameServiceOrigin, shareableUrl, contentBounds, splitBounds, partitionFor, remotePreferences, catalogOf, groupMembers, windowTarget, sessionBridges } from './policy';
 import { permissionAllowed } from './permissions';
+import { allowedNavigation, allowedDownload, popupAllowed, shareableUrl, contentBounds, splitBounds, partitionFor, remotePreferences, catalogOf, groupMembers, windowAction, sessionBridges } from './policy';
 import { ApplicationTabs } from './application-tabs';
 import { isZoomPercent, PAGE_ZOOM } from '../shared/zoom';
 import { allowInternalCertificate, ignoresCertificateErrors, originWithoutPort, pushSocketFilter } from './certificate-policy';
@@ -255,8 +255,11 @@ export class ServiceViewManager {
       state: () => ({ status: 'ready' }),
       set: () => undefined,
       title: () => undefined,
-      // Los enlaces internos que abren ventana navegan dentro del propio panel.
-      openWindow: (url, web) => void web.loadURL(url).catch(() => undefined),
+      // Los enlaces internos que abren ventana navegan dentro del propio panel; los de otra app, en una pestaña de esa app.
+      openWindow: (url, web, appId) => {
+        if (allowedNavigation(url, service)) void web.loadURL(url).catch(() => undefined);
+        else this.openTab(appId, url);
+      },
     });
   }
 
@@ -438,20 +441,15 @@ export class ServiceViewManager {
     web.on('will-redirect', guard);
     web.setWindowOpenHandler(details => {
       if (entry.disposed) return { action: 'deny' };
-      // Login OAuth en ventana emergente (Connect de n8n, MSAL loginPopup): necesita ventana real con opener para avisar al terminar.
-      const popupWindow = { action: 'allow' as const, overrideBrowserWindowOptions: { parent: this.window, autoHideMenuBar: true, backgroundColor: '#ffffff', minimizable: false, title: service.name } };
-      if (isAuthPopup(details.url, service)) return popupWindow;
-      // Los enlaces internos que abren ventana crean otra pestaña de esta aplicación (o navegan el panel).
+      const action = windowAction(details.url, service, this.services);
+      // Login OAuth en ventana emergente (Connect de n8n, MSAL loginPopup, MCP de LibreChat): ventana real con opener para avisar al terminar.
+      if (action.kind === 'popup') return { action: 'allow', overrideBrowserWindowOptions: { parent: this.window, autoHideMenuBar: true, backgroundColor: '#ffffff', minimizable: false, title: service.name } };
       // Enlaces "Descargar" a PDF (target=_blank): bajar el archivo en vez de abrir una pestaña vacía.
-      const target = windowTarget(details.url, service, this.services);
-      if (sameServiceOrigin(details.url, service) && isPdfUrl(details.url)) web.downloadURL(details.url);
-      else if (target) hooks.openWindow(details.url, web, target);
-      // Fuera de la app: el login OAuth de cualquier proveedor (p. ej. los MCP de LibreChat) en ventana emergente, como en el navegador;
-      // cualquier otro enlace (un documento de SharePoint citado por AMA IA) en el navegador del usuario, que ya tiene su sesión.
-      else if (popupAllowed(details.url)) {
-        if (isOAuthRequest(details.url)) return popupWindow;
-        void shell.openExternal(details.url).catch(error => console.warn(`[${service.id}] no se pudo abrir el enlace en el navegador:`, String(error)));
-      }
+      if (action.kind === 'download') web.downloadURL(details.url);
+      // Enlaces de esta app, de su grupo o de otra app del catálogo (Metabase o un documento de SharePoint citado por AMA IA): pestaña de esa app.
+      else if (action.kind === 'tab') hooks.openWindow(details.url, web, action.app);
+      // Cualquier otro sitio https, en el navegador del usuario.
+      else if (action.kind === 'browser') void shell.openExternal(details.url).catch(error => console.warn(`[${service.id}] no se pudo abrir el enlace en el navegador:`, String(error)));
       else {
         let origin = 'URL inválida';
         try { origin = new URL(details.url).origin; } catch { /* se registra como inválida */ }

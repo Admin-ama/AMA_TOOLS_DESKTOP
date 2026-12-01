@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CATEGORIES, FIXED_APPS, GLOBAL_APP_IDS } from '../../src/shared/contracts';
-import { SERVICES, isAuthPopup, popupAllowed, isOAuthRequest, validAdmin, accessRequestUrl, isAppId, allowedNavigation, allowedDownload, isPdfUrl, shareableUrl, partitionFor, contentBounds, remotePreferences, customService, catalogOf, sameServiceOrigin, groupMembers, windowTarget, sessionBridges } from '../../src/main/policy';
+import { SERVICES, isAuthPopup, popupAllowed, isOAuthRequest, validAdmin, accessRequestUrl, isAppId, allowedNavigation, allowedDownload, isPdfUrl, shareableUrl, partitionFor, contentBounds, remotePreferences, customService, catalogOf, sameServiceOrigin, groupMembers, windowTarget, windowAction, sessionBridges } from '../../src/main/policy';
 
 describe('registro y aislamiento', () => {
   it('registra las direcciones reales', () => {
@@ -187,6 +187,40 @@ describe('ventanas nuevas dentro del grupo Microsoft', () => {
   it('con todos los miembros en el mismo origen (e2e) gana la app de origen', () => {
     const same = SERVICES.map(s => s.group ? { ...s, url: 'http://127.0.0.1:9/' + s.id } : s);
     expect(windowTarget('http://127.0.0.1:9/x', same.find(s => s.id === 'forms')!, same)).toBe('forms');
+  });
+});
+
+describe('enlaces que abren ventana nueva (target=_blank)', () => {
+  const source = (id: string) => SERVICES.find(s => s.id === id)!;
+  it('un enlace a otra app del catálogo se abre en la pestaña de esa app, no en el navegador', () => {
+    expect(windowAction('http://metabase.172.16.8.73.sslip.io/question/42', source('librechat'), SERVICES)).toEqual({ kind: 'tab', app: 'metabase' });
+    expect(windowAction('http://172.16.8.73:8087/workbench/amatime/tracker/AMA-1', source('librechat'), SERVICES)).toEqual({ kind: 'tab', app: 'huly' });
+    expect(windowAction('https://amatime.sharepoint.com/sites/IT/Shared%20Documents/Registro.xlsx', source('librechat'), SERVICES)).toEqual({ kind: 'tab', app: 'sharepoint' });
+    expect(windowAction('https://amatime.buk.cl/empleados/1', source('huly'), SERVICES)).toEqual({ kind: 'tab', app: 'buk' });
+    expect(windowAction('http://172.16.8.73:8087/x', source('teams'), SERVICES)).toEqual({ kind: 'tab', app: 'huly' });
+  });
+  it('también hacia una página del usuario', () => {
+    const wiki = customService({ id: 'custom-0a1b2c3d-wiki', name: 'Wiki', url: 'https://wiki.empresa.com/inicio' });
+    expect(windowAction('https://wiki.empresa.com/pagina', source('librechat'), [...SERVICES, wiki])).toEqual({ kind: 'tab', app: wiki.id });
+  });
+  it('enlaces de la propia app o de su grupo siguen abriendo pestaña de la app que corresponde', () => {
+    expect(windowAction('http://172.16.8.73:8087/x', source('huly'), SERVICES)).toEqual({ kind: 'tab', app: 'huly' });
+    expect(windowAction('https://amatime.sharepoint.com/:w:/r/sites/x/doc.docx', source('outlook'), SERVICES)).toEqual({ kind: 'tab', app: 'sharepoint' });
+  });
+  it('el login OAuth sigue en ventana emergente aunque su origen sea el de otra app (MCP de Metabase en AMA IA)', () => {
+    expect(windowAction('http://metabase.172.16.8.73.sslip.io/oauth/authorize?response_type=code&client_id=mcp', source('librechat'), SERVICES)).toEqual({ kind: 'popup' });
+    expect(windowAction('https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x&response_type=code', source('librechat'), SERVICES)).toEqual({ kind: 'popup' });
+    expect(windowAction('https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x', source('n8n'), SERVICES)).toEqual({ kind: 'popup' });
+    expect(windowAction('about:blank', source('n8n'), SERVICES)).toEqual({ kind: 'popup' });
+  });
+  it('un PDF de la propia app se descarga', () => {
+    expect(windowAction('http://172.16.8.73:8087/files/informe.pdf', source('huly'), SERVICES)).toEqual({ kind: 'download' });
+  });
+  it('un sitio https sin app en el catálogo va al navegador del usuario', () => {
+    for (const url of ['https://example.com/informe', 'https://amatime-my.sharepoint.com/personal/u/doc.xlsx', 'https://othertenant.sharepoint.com/x']) expect(windowAction(url, source('librechat'), SERVICES), url).toEqual({ kind: 'browser' });
+  });
+  it('http externo, credenciales y esquemas ajenos se bloquean', () => {
+    for (const url of ['http://evil.example/', 'http://u:p@172.16.8.73:8087/', 'file:///C:/Windows/', 'javascript:alert(1)', 'not a url']) expect(windowAction(url, source('librechat'), SERVICES), url).toEqual({ kind: 'block' });
   });
 });
 

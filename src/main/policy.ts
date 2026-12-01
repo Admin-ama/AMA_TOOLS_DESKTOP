@@ -151,6 +151,23 @@ export function windowTarget(destination: string, source: Service, catalog: read
   for (const member of members) if (score(member) > top) { best = member; top = score(member); }
   return top >= 2 ? best.id : source.id;
 }
+export type WindowAction = { kind: 'popup' } | { kind: 'download' } | { kind: 'tab'; app: AppId } | { kind: 'browser' } | { kind: 'block' };
+/**
+ * Qué hacer con un window.open (enlace target=_blank) pedido por source, en este orden:
+ * login declarado → ventana real con opener; PDF propio → descarga; la propia app o su grupo → pestaña;
+ * login OAuth de cualquier proveedor (MCP de LibreChat, aunque sea el origen de otra app) → ventana;
+ * otra app del catálogo (mismo origen) → pestaña de esa app; otro https → navegador del usuario; el resto, bloqueado.
+ */
+export function windowAction(destination: string, source: Service, catalog: readonly Service[]): WindowAction {
+  if (isAuthPopup(destination, source)) return { kind: 'popup' };
+  if (sameServiceOrigin(destination, source) && isPdfUrl(destination)) return { kind: 'download' };
+  const own = windowTarget(destination, source, catalog);
+  if (own) return { kind: 'tab', app: own };
+  if (popupAllowed(destination) && isOAuthRequest(destination)) return { kind: 'popup' };
+  const owner = catalog.find(service => sameServiceOrigin(destination, service));
+  if (owner) return { kind: 'tab', app: owner.id };
+  return popupAllowed(destination) ? { kind: 'browser' } : { kind: 'block' };
+}
 /** Dirección que se comparte de una pestaña (copiar URL, abrir en el navegador): la que muestra si es web sin credenciales; si no, la de la app. */
 export function shareableUrl(current: string | undefined, service: Pick<Service, 'url'>): string {
   try {

@@ -8,6 +8,7 @@ import path from 'node:path';
 let app: ElectronApplication;
 let page: Page;
 let server: Server;
+let otherServer: Server | undefined;
 let directory: string;
 let slowResource = false;
 let slowDocument = false;
@@ -45,6 +46,13 @@ test.beforeEach(async ({}, testInfo) => {
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Missing server port');
   const config = Object.fromEntries(['huly', 'n8n', 'librechat', 'portal', 'emailai', 'stirling', 'teams', 'copilot', 'outlook', 'sharepoint', 'powerautomate', 'forms', 'costeador', 'buk', 'metabase'].map(id => [id, `http://127.0.0.1:${address.port}/${id}`]));
+  // [otro origen]: Metabase en otro puerto; como en producción, no comparte origen con las demás apps.
+  if (testInfo.title.includes('[otro origen]')) {
+    const other = createServer((_req, res) => { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end('<html lang="es"><head><title>Metabase</title></head><body>ok</body></html>'); });
+    otherServer = other;
+    await new Promise<void>(resolve => other.listen(0, '127.0.0.1', resolve));
+    config.metabase = `http://127.0.0.1:${(other.address() as AddressInfo).port}/metabase`;
+  }
   await writeFile(path.join(directory, 'services.json'), JSON.stringify(config));
   await writeFile(path.join(directory, 'installed.json'), '[]');
   // La suite parte de una barra con Portal, n8n, Email AI y Stirling fijadas; [instalación] arranca sin preferencias (instalación nueva).
@@ -149,6 +157,12 @@ test.afterEach(async () => {
   await app?.close();
   server?.closeAllConnections();
   await new Promise<void>(resolve => server?.close(() => resolve()));
+  if (otherServer) {
+    const other = otherServer;
+    otherServer = undefined;
+    other.closeAllConnections();
+    await new Promise<void>(resolve => other.close(() => resolve()));
+  }
   await rm(directory, { recursive: true, force: true });
 });
 
@@ -1669,14 +1683,29 @@ test('el login OAuth en ventana emergente (Connect de n8n, MCP de LibreChat) se 
   }
   await page.waitForTimeout(300);
   expect(await popups()).toHaveLength(0);
-  // Un enlace normal (el Excel de SharePoint que cita AMA IA) va al navegador del usuario, que ya tiene la sesión: sin ventana ni login.
+  // Un enlace normal a un sitio sin app en el catálogo va al navegador del usuario: sin ventana ni login.
   await app.evaluate(({ shell }) => {
     const opened: string[] = [];
     (globalThis as { __opened?: string[] }).__opened = opened;
     shell.openExternal = async (url: string) => { opened.push(url); };
   });
-  const link = 'https://amatime.sharepoint.com/sites/IT/Shared%20Documents/FORMSSAVE/Registro.xlsx';
+  const link = 'https://example.com/informes/Registro.xlsx';
   await app.evaluate(({ webContents }, target) => webContents.getAllWebContents().find(w => w.getURL().endsWith('/huly'))!.executeJavaScript(`window.open(${JSON.stringify(target)}, '_blank')`, true), link);
   await expect.poll(() => app.evaluate(() => (globalThis as { __opened?: string[] }).__opened)).toEqual([link]);
   expect(await popups()).toHaveLength(0);
+});
+
+test('un enlace a otra app del catálogo (Metabase citado por AMA IA) se abre en su pestaña, no en el navegador [otro origen]', async () => {
+  await switchApplication('AMA IA', 'librechat 1');
+  const metabase = await page.evaluate(async () => (await window.portal.snapshot()).services.find(service => service.id === 'metabase')!.url);
+  await app.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    (globalThis as { __opened?: string[] }).__opened = opened;
+    shell.openExternal = async (url: string) => { opened.push(url); };
+  });
+  const link = new URL('/question/42', metabase).href;
+  await app.evaluate(({ webContents }, target) => webContents.getAllWebContents().find(w => w.getURL().endsWith('/librechat'))!.executeJavaScript(`window.open(${JSON.stringify(target)}, '_blank')`, true), link);
+  await expect(page.getByTestId('metabase-tab-1')).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => app.evaluate(({ webContents }, target) => webContents.getAllWebContents().some(w => w.getURL() === target), link)).toBe(true);
+  expect(await app.evaluate(() => (globalThis as { __opened?: string[] }).__opened)).toEqual([]);
 });
