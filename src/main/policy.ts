@@ -134,6 +134,29 @@ export function groupMembers(id: AppId, catalog: readonly Service[]): Service[] 
   if (!service) return [];
   return service.group ? catalog.filter(item => item.group === service.group) : [service];
 }
+/** Apps sensibles: el asistente solo recibe su nombre, nunca el título ni la dirección de la página. */
+export const NAME_ONLY_APPS: readonly AppId[] = ['buk'];
+const MAX_ASSISTANT_TITLE = 150;
+/** Texto con el que se abre un chat de AMA IA sobre la página actual; termina en espacio para que el usuario escriba su pregunta. */
+export function assistantPrompt(service: Pick<Service, 'id' | 'name'>, title: string | undefined, currentUrl: string | undefined): string {
+  if (NAME_ONLY_APPS.includes(service.id)) return `Estoy en ${service.name}. `;
+  // Solo origen + ruta: la query y el hash pueden llevar códigos de acceso o tokens.
+  let address = '';
+  try {
+    const url = new URL(currentUrl ?? '');
+    if (url.protocol === 'http:' || url.protocol === 'https:') address = url.origin + url.pathname;
+  } catch { /* sin dirección válida */ }
+  const clean = (title ?? '').replace(/\s+/g, ' ').trim();
+  const name = clean.length > MAX_ASSISTANT_TITLE ? `${clean.slice(0, MAX_ASSISTANT_TITLE)}…` : clean;
+  if (name) return `Estoy en ${service.name}, en la página «${name}»${address ? ` (${address})` : ''}. `;
+  return `Estoy en ${service.name}${address ? ` (${address})` : ''}. `;
+}
+/** Dirección de un chat nuevo de AMA IA con el texto ya escrito (`?prompt=`); nunca se envía solo. */
+export function assistantChatUrl(librechatUrl: string, prompt: string): string {
+  const url = new URL('c/new', librechatUrl);
+  url.searchParams.set('prompt', prompt);
+  return url.toString();
+}
 const sharedLabels = (a: string, b: string) => { const x = a.split('.').reverse(), y = b.split('.').reverse(); let n = 0; while (n < x.length && n < y.length && x[n] === y[n]) n++; return n; };
 /**
  * App en cuya pestaña se abre una ventana nueva (window.open) pedida por source; null = bloquear.

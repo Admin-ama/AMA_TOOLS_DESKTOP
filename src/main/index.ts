@@ -8,7 +8,7 @@ import { ROOT_FOLDER } from './download-organizer';
 import path from 'node:path';
 import { SERVICES, isAppId, groupMembers, validAdmin, accessRequestUrl } from './policy';
 import { SHELL_LAYOUT } from '../shared/layout';
-import { STARTUP_SERVICE, DEFAULT_SPLIT_SERVICE, FIXED_APPS, type SplashPhase, type AppAdmin } from '../shared/contracts';
+import { STARTUP_SERVICE, FIXED_APPS, type SplashPhase, type AppAdmin } from '../shared/contracts';
 import { checkCustomName, checkCustomUrl, isCustomId, MAX_CUSTOM_APPS } from '../shared/custom-apps';
 import { fetchFavicon } from './favicon';
 import { isZoomPercent } from '../shared/zoom';
@@ -321,7 +321,6 @@ async function createWindow() {
           preferences.customApps = preferences.customApps.filter(item => item.id !== target);
           preferences.pinned = preferences.pinned.filter(item => item !== target);
           delete preferences.remember[target];
-          if (preferences.splitService === target) preferences.splitService = DEFAULT_SPLIT_SERVICE;
           await savePreferences(preferencesFile, preferences);
           break;
         }
@@ -349,18 +348,16 @@ async function createWindow() {
           manager.setOverlay(args[0]);
           break;
         }
+        // El panel lateral es siempre AMA IA: no se acepta ninguna app como argumento.
         case 'split-open': {
-          const serviceId = args[0] === undefined ? preferences.splitService : id();
-          manager.openSplit(serviceId);
-          preferences.splitService = serviceId;
-          await savePreferences(preferencesFile, preferences);
+          if (args.length) throw new Error('Acción inválida');
+          manager.openSplit();
           break;
         }
-        case 'split-set': {
-          const serviceId = id();
-          manager.setSplitService(serviceId);
-          preferences.splitService = serviceId;
-          await savePreferences(preferencesFile, preferences);
+        // Contexto de la página actual: lo construye el proceso principal, el renderer no manda nada.
+        case 'split-new-chat': {
+          if (args.length) throw new Error('Acción inválida');
+          manager.newAssistantChat();
           break;
         }
         case 'split-resize': {
@@ -368,7 +365,7 @@ async function createWindow() {
           if (typeof ratio !== 'number' || !Number.isFinite(ratio) || ratio <= 0 || ratio >= 1) throw new Error('Proporción inválida');
           if (args[1] !== undefined && typeof args[1] !== 'boolean') throw new Error('Preferencia inválida');
           const effective = manager.setSplitRatio(ratio);
-          if (args[1] === true) { preferences.splitRatio = effective; await savePreferences(preferencesFile, preferences); }
+          if (args[1] === true) { preferences.assistantRatio = effective; await savePreferences(preferencesFile, preferences); }
           break;
         }
         case 'split-close': manager.closeSplit(); break;

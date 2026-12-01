@@ -32,8 +32,9 @@ const api: PortalApi = {
   pin: (id, pinned) => command('pin', id, pinned),
   reorderPinned: ids => command('pin-order', ids),
   clearSession: id => command('clear-session', id),
-  splitOpen: id => command('split-open', id),
-  splitSet: id => command('split-set', id),
+  // Se reenvían los argumentos tal cual: el proceso principal rechaza cualquier app.
+  splitOpen: (...args: unknown[]) => command('split-open', ...args),
+  splitNewChat: (...args: unknown[]) => command('split-new-chat', ...args),
   splitResize: (ratio, persist) => command('split-resize', ratio, persist),
   splitClose: () => command('split-close'),
   splitToTab: () => command('split-to-tab'),

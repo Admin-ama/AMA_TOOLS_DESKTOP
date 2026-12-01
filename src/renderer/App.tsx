@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type CSSProperties } from 'react';
-import { IconSettings, IconHelpHexagon, IconMoon, IconSun, IconRefresh, IconShieldCheck, IconAlertTriangle, IconChevronLeft, IconTrash, IconActivity, IconPlus, IconMinus, IconX, IconLayoutGrid, IconLayoutSidebarRight } from '@tabler/icons-react';
+import { IconSettings, IconHelpHexagon, IconMoon, IconSun, IconRefresh, IconShieldCheck, IconAlertTriangle, IconChevronLeft, IconTrash, IconActivity, IconPlus, IconMinus, IconX, IconLayoutGrid } from '@tabler/icons-react';
 import { CATEGORIES, FIXED_APPS, MINE_CATEGORY, type AppId, type FrozenView, type Snapshot } from '../shared/contracts';
 import { movePinned, stepPinned } from '../shared/pin-order';
 import { SHELL_LAYOUT } from '../shared/layout';
@@ -158,7 +158,6 @@ export function App() {
     if (choice === 'open') activate(id);
     // Una app aún sin abrir ya recibe su primera pestaña al activarse: abrir otra daría dos.
     else if (choice === 'tab') { const opened = state!.tabs.some(tab => tab.serviceId === id); void action(async () => { await window.portal.activate(id); if (opened) await window.portal.openTab(); }); }
-    else if (choice === 'split') void action(() => window.portal.splitOpen(id));
     else if (choice === 'unpin') void action(() => window.portal.pin(id, false));
     else if (choice === 'edit') {
       // La consume el launcher al montarse; no se borra por cambios de panel (un snapshot de cierre tardío la perdía).
@@ -248,8 +247,8 @@ export function App() {
         </div>
         <DownloadButton downloads={state.downloads} open={!!downloadsAt} unseen={state.downloads.some(item => !seenDownloads.current.has(item.id))} onToggle={event => downloadsAt ? closeDownloads(false) : openDownloads(event.currentTarget)} onOpen={id => void action(() => window.portal.downloadOpen(id))} onReveal={id => void action(() => window.portal.downloadReveal(id))} />
         <button className="icon-button" aria-label="Recargar servicio" data-tooltip="Recargar servicio" data-tooltip-side="bottom" onClick={() => void action(() => window.portal.reload())}><IconRefresh size={19} /></button>
-        <button className={`icon-button ${state.split ? 'toggled' : ''}`} aria-label={state.split ? 'Cerrar panel lateral' : 'Abrir panel lateral'} aria-pressed={!!state.split} data-tooltip={state.split ? 'Cerrar panel lateral' : 'Abrir panel lateral'} data-tooltip-side="bottom" disabled={blocked && !state.split} onClick={() => void action(() => state.split ? window.portal.splitClose() : window.portal.splitOpen())}><IconLayoutSidebarRight size={19} /></button>
         <button className="icon-button" aria-label={light ? 'Cambiar a tema oscuro' : 'Cambiar a tema claro'} data-tooltip={light ? 'Cambiar a tema oscuro' : 'Cambiar a tema claro'} data-tooltip-side="bottom" onClick={toggleTheme}>{light ? <IconSun size={19} /> : <IconMoon size={19} />}</button>
+        {state.panel === 'service' && state.active !== 'librechat' && <button className={`assistant-button ${state.split ? 'open' : ''}`} aria-label={state.split ? 'Cerrar asistente AMA IA' : 'Abrir asistente AMA IA'} aria-pressed={!!state.split} data-tooltip={state.split ? 'Cerrar asistente AMA IA' : 'Abrir asistente AMA IA'} data-tooltip-side="bottom" disabled={blocked && !state.split} onClick={() => void action(() => state.split ? window.portal.splitClose() : window.portal.splitOpen())}><ServiceLogo id="librechat" /><span>AMA IA</span></button>}
       </div>
     </header>
 
@@ -262,7 +261,7 @@ export function App() {
         <p>Abriendo {service.name}…</p>
       </div>}
       {blocked && (state.panel === 'service' || state.panel === 'launcher') && <NetworkBlock network={state.network} onRetry={() => action(() => window.portal.reload())} onForticlient={() => action(() => window.portal.openForticlient())} />}
-      {!blocked && state.panel === 'launcher' && <Launcher services={state.services} pinned={state.preferences.pinned} onOpen={activate} onSplit={id => void action(() => window.portal.splitOpen(id))} onRequestAccess={id => void action(() => window.portal.requestAccess(id))} onPin={(id, pinned) => void action(() => window.portal.pin(id, pinned))} onClose={() => panel('service')} onAdd={input => window.portal.customAdd(input)} onEdit={(id, input) => window.portal.customEdit(id, input)} onMenu={openMenu} editRequest={editRequest} onEditHandled={() => setEditRequest(null)} />}
+      {!blocked && state.panel === 'launcher' && <Launcher services={state.services} pinned={state.preferences.pinned} onOpen={activate} onRequestAccess={id => void action(() => window.portal.requestAccess(id))} onPin={(id, pinned) => void action(() => window.portal.pin(id, pinned))} onClose={() => panel('service')} onAdd={input => window.portal.customAdd(input)} onEdit={(id, input) => window.portal.customEdit(id, input)} onMenu={openMenu} editRequest={editRequest} onEditHandled={() => setEditRequest(null)} />}
       {state.panel === 'settings' && <section className="settings-page">
         <button className="back-button" onClick={() => panel('service')}><IconChevronLeft size={17} />Volver al servicio</button>
         <div className="page-heading"><span className="eyebrow">PERSONALIZA TU ESPACIO</span><h1>Preferencias del portal</h1><p>Tu interfaz y tus sesiones. Cada aplicación conserva su propio inicio de sesión.</p></div>
@@ -296,7 +295,7 @@ export function App() {
       {error && <p className="action-error" role="alert">{error}</p>}
     </main>
 
-    {!blocked && state.panel === 'service' && state.split && <SplitView services={state.services} split={state.split} width={size.width} height={size.height} onSet={id => void action(() => window.portal.splitSet(id))} onToTab={() => void action(() => window.portal.splitToTab())} onClose={() => void action(() => window.portal.splitClose())} onResize={(ratio, persist) => window.portal.splitResize(ratio, persist)} onCapture={() => window.portal.splitCapture()} onDrag={active => window.portal.splitDrag(active)} />}
+    {!blocked && state.panel === 'service' && state.split && <SplitView services={state.services} split={state.split} width={size.width} height={size.height} onNewChat={() => void action(() => window.portal.splitNewChat())} onToTab={() => void action(() => window.portal.splitToTab())} onClose={() => void action(() => window.portal.splitClose())} onResize={(ratio, persist) => window.portal.splitResize(ratio, persist)} onCapture={() => window.portal.splitCapture()} onDrag={active => window.portal.splitDrag(active)} />}
 
     <StatusBar network={state.network.status} version={state.updates.currentVersion} />
   </div>{downloadsAt && <DownloadsPopover downloads={state.downloads} anchor={downloadsAt} onClose={closeDownloads} onOpen={id => void action(() => window.portal.downloadOpen(id))} onReveal={id => void action(() => window.portal.downloadReveal(id))} onFolder={() => void action(() => window.portal.downloadsFolder())} onClear={() => void action(() => window.portal.downloadsClear())} />}{picker && <DesktopPicker onClose={closePicker} onLink={id => { closePicker(); void action(() => window.portal.desktopLink(id)); }} onBrowse={() => { closePicker(); void action(() => window.portal.addDesktopApp()); }} />}{menu && state.services.some(item => item.id === menu.id) && <AppContextMenu service={state.services.find(item => item.id === menu.id)!} pinned={state.preferences.pinned.includes(menu.id)} anchor={menu.anchor} onAction={runMenu} onClose={closeMenu} />}{tabMenu && <TabContextMenu label={tabMenu.label} anchor={tabMenu.anchor} onAction={runTabMenu} onClose={closeTabMenu} />}{frozen && frozen.length > 0 && <div className="frozen-views" aria-hidden="true">{frozen.map((shot, index) => <img key={index} src={shot.image} alt="" draggable={false} style={{ left: shot.bounds.x, top: shot.bounds.y, width: shot.bounds.width, height: shot.bounds.height }} />)}</div>}{state.splash !== 'done' && <Splash key="splash" state={state} />}</>;

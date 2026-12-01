@@ -1,8 +1,8 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
-import { IconArrowsMaximize, IconX } from '@tabler/icons-react';
-import type { Service, AppId, SplitCapture, SplitState } from '../shared/contracts';
+import { IconArrowsMaximize, IconMessagePlus, IconX } from '@tabler/icons-react';
+import type { Service, SplitCapture, SplitState } from '../shared/contracts';
 import { splitBounds, type Rect, type SplitBounds } from '../shared/split';
 import { ServiceLogo } from './service-visuals';
 
@@ -17,7 +17,7 @@ interface Props {
   split: SplitState;
   width: number;
   height: number;
-  onSet(id: AppId): void;
+  onNewChat(): void;
   onToTab(): void;
   onClose(): void;
   onResize(ratio: number, persist: boolean): Promise<void>;
@@ -35,7 +35,7 @@ const box = ({ x, y, width, height }: Rect): CSSProperties => ({ left: x, top: y
  * Cromo DOM del panel lateral: divisor, cabecera y el hueco donde la vista nativa se pega.
  * Las vistas nativas pintan por encima del DOM: durante el arrastre se ocultan y se muestran capturas.
  */
-export function SplitView({ services, split, width, height, onSet, onToTab, onClose, onResize, onCapture, onDrag }: Props) {
+export function SplitView({ services, split, width, height, onNewChat, onToTab, onClose, onResize, onCapture, onDrag }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const session = useRef<Session | null>(null);
   // Pulsaciones seguidas: cada una parte del ratio ya enviado, no del que aún no se ha pintado desde el snapshot.
@@ -120,9 +120,8 @@ export function SplitView({ services, split, width, height, onSet, onToTab, onCl
     <div className="split-slot" data-testid="split-panel-slot" aria-hidden="true" style={box(layout.panel)} />
     <div className="split-header" style={box(layout.panelHeader)}>
       <span className="split-logo"><ServiceLogo id={service.id} icon={service.icon} /></span>
-      <select className="split-select" aria-label="App del panel" value={split.serviceId} onChange={event => onSet(event.target.value as AppId)}>
-        {services.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select>
+      <span className="split-title">{service.name}</span>
+      <button className="icon-button" aria-label="Nuevo chat sobre esta página" title="Nuevo chat sobre esta página" onClick={onNewChat}><IconMessagePlus size={16} /></button>
       <button className="icon-button" aria-label="Abrir como pestaña" title="Abrir como pestaña" onClick={onToTab}><IconArrowsMaximize size={16} /></button>
       <button className="icon-button" aria-label="Cerrar panel" title="Cerrar panel" onClick={onClose}><IconX size={17} /></button>
     </div>

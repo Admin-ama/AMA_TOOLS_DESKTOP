@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { splitBounds, contentBounds, SPLIT } from '../../src/main/policy';
 import { DEFAULT_SPLIT_RATIO } from '../../src/shared/contracts';
+import { mainAppFor } from '../../src/shared/split';
 
 describe('geometría de la vista dividida', () => {
   const area = contentBounds(1280, 820);
@@ -49,5 +50,36 @@ describe('geometría de la vista dividida', () => {
     const b = splitBounds(1280, SPLIT.header + 52 + 28 - 10, 0.4)!;
     expect(b.panel.height).toBe(0);
     expect(b.panelHeader.height).toBe(SPLIT.header);
+  });
+  it('el asistente ocupa por defecto el 27 % del área de contenido, a la derecha', () => {
+    expect(DEFAULT_SPLIT_RATIO).toBe(0.27);
+    // Ventana ancha: en 1280 px el 27 % (313 px) queda bajo el mínimo de 320 px por lado.
+    const wide = contentBounds(1600, 900);
+    const b = splitBounds(1600, 900, DEFAULT_SPLIT_RATIO)!;
+    expect(b.panel.width).toBe(Math.round(wide.width * 0.27));
+    expect(b.main.x).toBe(wide.x);
+    expect(b.panel.x + b.panel.width).toBe(wide.x + wide.width);
+    expect(splitBounds(1280, 820, DEFAULT_SPLIT_RATIO)!.panel.width).toBe(SPLIT.minPane);
+  });
+});
+
+describe('app del área principal mientras el panel muestra AMA IA', () => {
+  const catalog = ['librechat', 'huly', 'n8n'];
+  it('usa la app anterior si no es la del panel', () => {
+    expect(mainAppFor('librechat', 'n8n', ['huly'], catalog)).toBe('n8n');
+  });
+  it('sin anterior (o si era la del panel) usa la primera fijada que no sea la del panel', () => {
+    expect(mainAppFor('librechat', undefined, ['librechat', 'huly'], catalog)).toBe('huly');
+    expect(mainAppFor('librechat', 'librechat', ['librechat', 'n8n'], catalog)).toBe('n8n');
+  });
+  it('sin fijadas usa la primera del catálogo que no sea la del panel', () => {
+    expect(mainAppFor('librechat', undefined, ['librechat'], catalog)).toBe('huly');
+    expect(mainAppFor('librechat', undefined, [], catalog)).toBe('huly');
+  });
+  it('ignora anterior o fijadas que ya no existen en el catálogo', () => {
+    expect(mainAppFor('librechat', 'custom-borrada', ['custom-borrada', 'n8n'], catalog)).toBe('n8n');
+  });
+  it('devuelve undefined si solo existe la app del panel', () => {
+    expect(mainAppFor('librechat', undefined, ['librechat'], ['librechat'])).toBeUndefined();
   });
 });

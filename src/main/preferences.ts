@@ -1,6 +1,6 @@
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { GLOBAL_APP_IDS, DEFAULT_PINNED, FIXED_APPS, type DesktopApp, type Preferences, type AppId, DEFAULT_SPLIT_RATIO, DEFAULT_SPLIT_SERVICE } from '../shared/contracts';
+import { GLOBAL_APP_IDS, DEFAULT_PINNED, FIXED_APPS, type DesktopApp, type Preferences, type AppId, DEFAULT_SPLIT_RATIO } from '../shared/contracts';
 import { normalizeCustomApps } from '../shared/custom-apps';
 import { SERVICES } from './policy';
 import { MAX_DESKTOP_APPS, MAX_DESKTOP_APP_NAME, validAumid } from './desktop-apps';
@@ -30,9 +30,6 @@ export function normalizeDesktopApps(input: unknown): DesktopApp[] {
 }
 export function normalizeSplitRatio(input: unknown): number {
   return typeof input === 'number' && input > 0 && input < 1 ? Math.min(0.9, Math.max(0.1, input)) : DEFAULT_SPLIT_RATIO;
-}
-export function normalizeSplitService(input: unknown, ids: readonly AppId[] = GLOBAL_APP_IDS): AppId {
-  return ids.find(id => id === input) ?? DEFAULT_SPLIT_SERVICE;
 }
 /** Zoom recordado por app: solo apps del catálogo y porcentajes válidos; el 100% es el valor por defecto y no se guarda. */
 export function normalizeZoom(input: unknown, ids: readonly AppId[] = GLOBAL_APP_IDS): Record<AppId, number> {
@@ -66,8 +63,8 @@ export function normalizePreferences(input: unknown): Preferences {
     pinned: normalizePinned(source.pinned, ids),
     desktopApps: normalizeDesktopApps(source.desktopApps),
     customApps,
-    splitRatio: normalizeSplitRatio(source.splitRatio),
-    splitService: normalizeSplitService(source.splitService, ids),
+    // Clave nueva: el splitRatio guardado por el panel lateral antiguo (0.38 o más) no se hereda.
+    assistantRatio: normalizeSplitRatio(source.assistantRatio),
     zoom: normalizeZoom(source.zoom, ids),
   };
 }

@@ -5,10 +5,10 @@ import path from 'node:path';
 
 describe('preferencias sin secretos', () => {
   it('usa tema oscuro y particiones persistentes por defecto', () => {
-    expect(normalizePreferences(null)).toEqual({ theme: 'dark', remember: { huly: true, n8n: true, librechat: true, portal: true, emailai: true, stirling: true, teams: true, copilot: true, outlook: true, sharepoint: true, powerautomate: true, forms: true, costeador: true, buk: true, metabase: true }, pinned: ['librechat', 'copilot', 'buk', 'huly', 'metabase'], desktopApps: [], customApps: [], splitRatio: 0.38, splitService: 'librechat', zoom: {} });
+    expect(normalizePreferences(null)).toEqual({ theme: 'dark', remember: { huly: true, n8n: true, librechat: true, portal: true, emailai: true, stirling: true, teams: true, copilot: true, outlook: true, sharepoint: true, powerautomate: true, forms: true, costeador: true, buk: true, metabase: true }, pinned: ['librechat', 'copilot', 'buk', 'huly', 'metabase'], desktopApps: [], customApps: [], assistantRatio: 0.27, zoom: {} });
   });
   it('acepta solo valores booleanos y temas conocidos', () => {
-    expect(normalizePreferences({ theme: 'light', remember: { huly: false, n8n: 'false' }, password: 'secret' })).toEqual({ theme: 'light', remember: { ...{ huly: true, n8n: true, librechat: true, portal: true, emailai: true, stirling: true, teams: true, copilot: true, outlook: true, sharepoint: true, powerautomate: true, forms: true, costeador: true, buk: true, metabase: true }, huly: false }, pinned: ['librechat', 'copilot', 'buk', 'huly', 'metabase'], desktopApps: [], customApps: [], splitRatio: 0.38, splitService: 'librechat', zoom: {} });
+    expect(normalizePreferences({ theme: 'light', remember: { huly: false, n8n: 'false' }, password: 'secret' })).toEqual({ theme: 'light', remember: { ...{ huly: true, n8n: true, librechat: true, portal: true, emailai: true, stirling: true, teams: true, copilot: true, outlook: true, sharepoint: true, powerautomate: true, forms: true, costeador: true, buk: true, metabase: true }, huly: false }, pinned: ['librechat', 'copilot', 'buk', 'huly', 'metabase'], desktopApps: [], customApps: [], assistantRatio: 0.27, zoom: {} });
     expect(normalizePreferences({ theme: 'injected' }).theme).toBe('dark');
   });
   it('recuerda el zoom de cada app: solo apps conocidas y porcentajes válidos (el 100% no se guarda)', () => {
@@ -28,19 +28,24 @@ describe('preferencias sin secretos', () => {
   });
 });
 
-describe('vista dividida en preferencias', () => {
-  it('conserva ratio y servicio válidos', () => {
-    const result = normalizePreferences({ splitRatio: 0.5, splitService: 'n8n' });
-    expect(result.splitRatio).toBe(0.5);
-    expect(result.splitService).toBe('n8n');
+describe('asistente AMA IA en preferencias', () => {
+  it('conserva un ratio válido', () => {
+    expect(normalizePreferences({ assistantRatio: 0.5 }).assistantRatio).toBe(0.5);
+  });
+  it('ignora sin fallar un splitService antiguo: el panel siempre es AMA IA', () => {
+    for (const splitService of ['n8n', 'evil', 3, null, 'constructor']) expect(normalizePreferences({ assistantRatio: 0.5, splitService })).not.toHaveProperty('splitService');
+  });
+  it('ignora el splitRatio del panel lateral antiguo: el asistente abre en su tamaño por defecto', () => {
+    const migrated = normalizePreferences({ splitRatio: 0.38 });
+    expect(migrated.assistantRatio).toBe(0.27);
+    expect(migrated).not.toHaveProperty('splitRatio');
   });
   it('vuelve al valor por defecto si son inválidos', () => {
-    for (const splitRatio of [NaN, Infinity, -1, 0, 1, 5, '0.5', null, undefined, {}]) expect(normalizePreferences({ splitRatio }).splitRatio).toBe(0.38);
-    for (const splitService of ['evil', 3, null, undefined, 'constructor']) expect(normalizePreferences({ splitService }).splitService).toBe('librechat');
+    for (const assistantRatio of [NaN, Infinity, -1, 0, 1, 5, '0.5', null, undefined, {}]) expect(normalizePreferences({ assistantRatio }).assistantRatio).toBe(0.27);
   });
   it('acota el ratio a un rango razonable', () => {
-    expect(normalizePreferences({ splitRatio: 0.01 }).splitRatio).toBe(0.1);
-    expect(normalizePreferences({ splitRatio: 0.99 }).splitRatio).toBe(0.9);
+    expect(normalizePreferences({ assistantRatio: 0.01 }).assistantRatio).toBe(0.1);
+    expect(normalizePreferences({ assistantRatio: 0.99 }).assistantRatio).toBe(0.9);
   });
 });
 
@@ -86,21 +91,18 @@ describe('páginas del usuario en preferencias', () => {
     expect(normalizePreferences({ customApps: [app] }).remember[id]).toBe(true);
     expect(normalizePreferences({ customApps: [app], remember: { [id]: false } }).remember[id]).toBe(false);
   });
-  it('fijadas y panel lateral aceptan ids propios existentes', () => {
+  it('fijadas aceptan ids propios existentes', () => {
     const result = normalizePreferences({ customApps: [app], pinned: ['huly', id], splitService: id });
     expect(result.pinned).toEqual(['librechat', 'copilot', 'buk', 'huly', id]);
-    expect(result.splitService).toBe(id);
   });
-  it('descarta ids desconocidos (también custom borradas) en fijadas, recordar y panel lateral', () => {
+  it('descarta ids desconocidos (también custom borradas) en fijadas y recordar', () => {
     const ghost = 'custom-ffffffff-0000-0000-0000-000000000000';
-    const result = normalizePreferences({ customApps: [app], pinned: [ghost, id, 'evil'], remember: { [ghost]: false, [id]: false, evil: false }, splitService: ghost });
+    const result = normalizePreferences({ customApps: [app], pinned: [ghost, id, 'evil'], remember: { [ghost]: false, [id]: false, evil: false } });
     expect(result.pinned).toEqual(['librechat', 'copilot', 'buk', id]);
     expect(Object.keys(result.remember)).toEqual(['huly', 'n8n', 'librechat', 'portal', 'emailai', 'stirling', 'teams', 'copilot', 'outlook', 'sharepoint', 'powerautomate', 'forms', 'costeador', 'buk', 'metabase', id]);
-    expect(result.splitService).toBe('librechat');
   });
   it('Teams es una app global: se puede fijar y recordar', () => {
     expect(normalizePreferences({ pinned: ['teams'], remember: { teams: false } })).toMatchObject({ pinned: ['librechat', 'copilot', 'buk', 'teams'], remember: { teams: false } });
-    expect(normalizePreferences({ splitService: 'teams' }).splitService).toBe('teams');
   });
 });
 

@@ -44,7 +44,8 @@ export interface DesktopApp { id: string; name: string; kind: 'path' | 'aumid'; 
 export interface DesktopAppView { id: string; name: string; icon?: string }
 /** App instalada que ofrece el selector: id opaco (nunca ruta ni AUMID). */
 export interface DesktopCandidate { id: string; name: string; kind: 'path' | 'aumid'; icon?: string; linked?: boolean }
-export const DEFAULT_SPLIT_RATIO = 0.38;
+/** Ancho con el que abre el asistente AMA IA: fracción del área de contenido. */
+export const DEFAULT_SPLIT_RATIO = 0.27;
 export const DEFAULT_SPLIT_SERVICE: AppId = 'librechat';
 /** Panel lateral: ratio = fracción del área de contenido que ocupa el panel. */
 export interface SplitState { serviceId: AppId; ratio: number }
@@ -52,7 +53,7 @@ export interface SplitState { serviceId: AppId; ratio: number }
 export interface SplitCapture { main: string | null; panel: string | null }
 /** Captura de una vista nativa visible y dónde está (coordenadas del contenido de la ventana = CSS del shell). */
 export interface FrozenView { image: string; bounds: { x: number; y: number; width: number; height: number } }
-export interface Preferences { theme: Theme; remember: Record<AppId, boolean>; pinned: AppId[]; desktopApps: DesktopApp[]; customApps: CustomApp[]; splitRatio: number; splitService: AppId; /** Zoom por app en porcentaje; el 100% no se guarda. */ zoom: Record<AppId, number> }
+export interface Preferences { theme: Theme; remember: Record<AppId, boolean>; pinned: AppId[]; desktopApps: DesktopApp[]; customApps: CustomApp[]; /** Ancho del asistente AMA IA; el `splitRatio` del panel lateral antiguo se ignora. */ assistantRatio: number; /** Zoom por app en porcentaje; el 100% no se guarda. */ zoom: Record<AppId, number> }
 export type PublicPreferences = Omit<Preferences, 'desktopApps'>;
 export interface UpdateState {
   status: 'disabled' | 'idle' | 'checking' | 'available' | 'current' | 'downloading' | 'downloaded' | 'installing' | 'error';
@@ -123,8 +124,10 @@ export interface PortalApi {
   /** Nuevo orden de las fijadas (misma lista, otro orden). */
   reorderPinned(ids: AppId[]): Promise<void>;
   clearSession(id: AppId): Promise<void>;
-  splitOpen(id?: AppId): Promise<void>;
-  splitSet(id: AppId): Promise<void>;
+  /** Abre el panel lateral, siempre con AMA IA (no admite argumentos). */
+  splitOpen(): Promise<void>;
+  /** Recarga el asistente con el contexto de la página que muestra el área principal. */
+  splitNewChat(): Promise<void>;
   /** Sin persist el ratio solo se aplica; con persist se guarda en preferencias. */
   splitResize(ratio: number, persist?: boolean): Promise<void>;
   splitClose(): Promise<void>;

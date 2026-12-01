@@ -3,10 +3,11 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { createDownloadOrganizer } from './download-organizer';
 import { downloadHistory } from './download-history';
-import { type ApplicationTab, type Service, type AppId, type ServiceState, type Snapshot, type Preferences, type SplitCapture, type FrozenView } from '../shared/contracts';
+import { DEFAULT_SPLIT_SERVICE, type ApplicationTab, type Service, type AppId, type ServiceState, type Snapshot, type Preferences, type SplitCapture, type FrozenView } from '../shared/contracts';
 import { permissionAllowed } from './permissions';
-import { allowedNavigation, allowedDownload, popupAllowed, shareableUrl, contentBounds, splitBounds, partitionFor, remotePreferences, catalogOf, groupMembers, windowAction, sessionBridges } from './policy';
+import { allowedNavigation, allowedDownload, popupAllowed, shareableUrl, contentBounds, splitBounds, partitionFor, remotePreferences, catalogOf, groupMembers, windowAction, sessionBridges, assistantPrompt, assistantChatUrl } from './policy';
 import { ApplicationTabs } from './application-tabs';
+import { mainAppFor } from '../shared/split';
 import { isZoomPercent, PAGE_ZOOM } from '../shared/zoom';
 import { allowInternalCertificate, ignoresCertificateErrors, originWithoutPort, pushSocketFilter } from './certificate-policy';
 import { persistentCookie } from './session-cookies';
@@ -42,6 +43,10 @@ export class ServiceViewManager {
   panel: Snapshot['panel'] = 'service';
   private split: Snapshot['split'] = null;
   private panelEntry?: Entry & { serviceId: AppId };
+  /** Última app del área principal antes de la actual: a ella vuelve el área principal si el panel abre sobre AMA IA. No se guarda. */
+  private previousApp?: AppId;
+  /** Primera dirección del asistente (chat nuevo con el contexto de la página): se usa al crear la vista del panel. */
+  private panelUrl?: string;
   /** Mientras se arrastra el divisor las vistas nativas se ocultan: el renderer pinta capturas. */
   private dragging = false;
   /** Sin acceso a la red interna: ninguna vista se muestra ni se crea. Empieza bloqueado hasta la primera sonda. */
@@ -120,19 +125,56 @@ export class ServiceViewManager {
     return splitBounds(width, height, this.split.ratio);
   }
 
-  openSplit(serviceId: AppId) {
-    const same = this.split?.serviceId === serviceId && this.panelEntry;
+  /** Abre el asistente AMA IA a la derecha con un chat nuevo sobre la página actual; el área principal nunca muestra AMA IA a la vez. */
+  openSplit() {
+    const opening = !this.split;
     this.panel = 'service';
-    this.split = { serviceId, ratio: this.split?.ratio ?? this.preferences.splitRatio };
-    if (!same) { this.destroyPanel(); this.ensurePanel(); }
+    this.split = { serviceId: DEFAULT_SPLIT_SERVICE, ratio: this.split?.ratio ?? this.preferences.assistantRatio };
+    this.keepPanelAppOut();
+    if (opening) this.panelUrl = this.assistantUrl();
+    this.ensurePanel();
     this.resize();
     this.visibility();
     this.changed();
   }
 
-  setSplitService(serviceId: AppId) {
+  /** Chat nuevo de AMA IA con el texto de contexto de la página que muestra ahora el área principal (sin enviarlo). */
+  private assistantUrl(): string {
+    const librechat = this.services.find(item => item.id === DEFAULT_SPLIT_SERVICE)!;
+    const service = this.services.find(item => item.id === this.tabs.active);
+    const web = this.views.get(this.tabs.activeTabId ?? '')?.view.webContents;
+    const ready = !!web && !web.isDestroyed() && this.loaded.has(this.tabs.active);
+    const prompt = service ? assistantPrompt(service, ready ? web.getTitle() : undefined, ready ? web.getURL() : undefined) : '';
+    return assistantChatUrl(librechat.url, prompt);
+  }
+
+  /** Reinicia el asistente con el contexto de la página actual; solo con el panel abierto. */
+  newAssistantChat() {
     if (!this.split) throw new Error('Panel lateral cerrado');
-    this.openSplit(serviceId);
+    const url = this.assistantUrl();
+    this.panelUrl = url;
+    void this.panelEntry?.view.webContents.loadURL(url).catch(() => undefined);
+    this.changed();
+  }
+
+  /** Si el área principal muestra la app del panel, pasa a otra (sus pestañas se conservan ocultas). */
+  private keepPanelAppOut() {
+    if (!this.split || this.tabs.active !== this.split.serviceId) return;
+    const target = mainAppFor(this.split.serviceId, this.previousApp, this.preferences.pinned, this.services.map(service => service.id));
+    if (target) this.ensureView(this.tabs.switchApplication(target));
+  }
+
+  /** La app del panel ya está visible: se enfoca el panel en vez de abrirla también en el área principal. */
+  private focusPanel() {
+    this.panel = 'service';
+    this.panelEntry?.view.webContents.focus();
+    this.visibility();
+    this.changed();
+  }
+
+  /** Recuerda la app que dejó de estar activa (para el área principal cuando el panel abre). */
+  private noteActive(before: AppId) {
+    if (this.tabs.active !== before) this.previousApp = before;
   }
 
   /** Devuelve el ratio efectivo (ya limitado a 320 px por lado). */
@@ -161,6 +203,7 @@ export class ServiceViewManager {
     delete this.preferences.zoom[id];
     this.loaded.delete(id);
     if (wasActive) this.ensureView(this.tabs.switchApplication(fallback)); // El panel visible no cambia: puede ser el launcher.
+    this.keepPanelAppOut();
     this.visibility();
     this.changed();
   }
@@ -205,6 +248,7 @@ export class ServiceViewManager {
 
   closeSplit() {
     this.split = null;
+    this.panelUrl = undefined;
     this.dragging = false;
     this.destroyPanel();
     this.resize();
@@ -260,7 +304,7 @@ export class ServiceViewManager {
         if (allowedNavigation(url, service)) void web.loadURL(url).catch(() => undefined);
         else this.openTab(appId, url);
       },
-    });
+    }, this.panelUrl);
   }
 
   private destroyPanel() {
@@ -273,8 +317,12 @@ export class ServiceViewManager {
   }
 
   activate(id: AppId) {
+    // AMA IA desde la barra con el asistente abierto: se expande la misma conversación a pantalla completa.
+    if (this.split?.serviceId === id) return this.splitToTab();
+    const before = this.active;
     this.panel = 'service';
     const tab = this.tabs.switchApplication(id);
+    this.noteActive(before);
     this.ensureView(tab);
     this.visibility();
     this.changed();
@@ -283,7 +331,15 @@ export class ServiceViewManager {
   openTab(serviceId: AppId = this.active, url?: string, focus = true) {
     const service = this.services.find(item => item.id === serviceId)!;
     if (url && !allowedNavigation(url, service)) throw new Error('Destino de pestaña inválido');
+    if (this.split?.serviceId === serviceId) {
+      // AMA IA ya está en el panel: el enlace se carga allí y no se abre pestaña en el área principal.
+      if (url) void this.panelEntry?.view.webContents.loadURL(url).catch(() => undefined);
+      if (focus) this.focusPanel();
+      return;
+    }
+    const before = this.active;
     const tab = this.tabs.open(serviceId, focus);
+    this.noteActive(before);
     if (focus) this.panel = 'service';
     this.ensureView(tab, url);
     this.visibility();
@@ -291,7 +347,10 @@ export class ServiceViewManager {
   }
 
   selectTab(id: string) {
+    if (this.split && this.tabs.all.find(item => item.id === id)?.serviceId === this.split.serviceId) return this.focusPanel();
+    const before = this.active;
     const tab = this.tabs.select(id);
+    this.noteActive(before);
     this.panel = 'service';
     this.ensureView(tab);
     this.visibility();
@@ -301,8 +360,11 @@ export class ServiceViewManager {
   closeTab(id: string) {
     // App no fijada: cerrar su última pestaña la cierra, como en una barra de tareas.
     const fallback = this.preferences.pinned.includes(this.tabs.active) ? undefined : this.preferences.pinned[0];
+    const before = this.active;
     this.tabs.close(id, fallback); // Validar antes de destruir una vista.
+    this.noteActive(before);
     this.destroyView(id);
+    this.keepPanelAppOut();
     this.ensureView(this.tabs.current);
     this.visibility();
     this.changed();

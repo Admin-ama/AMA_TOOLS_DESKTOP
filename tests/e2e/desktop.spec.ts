@@ -58,7 +58,9 @@ test.beforeEach(async ({}, testInfo) => {
   // La suite parte de una barra con Portal, n8n, Email AI y Stirling fijadas; [instalación] arranca sin preferencias (instalación nueva).
   if (!testInfo.title.includes('[instalación]')) {
     await mkdir(path.join(directory, 'data'), { recursive: true });
-    await writeFile(path.join(directory, 'data', 'preferences.json'), JSON.stringify({ pinned: ['portal', 'huly', 'n8n', 'emailai', 'stirling'] }));
+    // [panel antiguo]: preferencias guardadas por versiones con el panel lateral genérico (splitRatio 0.38).
+    const legacy = testInfo.title.includes('[panel antiguo]') ? { splitRatio: 0.38 } : {};
+    await writeFile(path.join(directory, 'data', 'preferences.json'), JSON.stringify({ pinned: ['portal', 'huly', 'n8n', 'emailai', 'stirling'], ...legacy }));
   }
   // [office]: Office falso (Word, Excel y Outlook; sin PowerPoint) en una carpeta temporal.
   const officeRoot = path.join(directory, 'office');
@@ -260,8 +262,8 @@ test('launcher agrupa por categorías, fija y desfija apps y abre apps no fijada
   const launcher = page.getByRole('region', { name: 'Todas las aplicaciones' });
   await expect(launcher).toBeVisible();
   for (const name of ['Control', 'Apps Amatime', 'Operación', 'Comunicación', 'Automatización y herramientas']) await expect(launcher.getByRole('heading', { name })).toBeVisible();
-  await expect(launcher.getByRole('button', { name: /^Abrir (?!.*a la derecha)/ })).toHaveCount(15);
-  await expect(launcher.getByRole('button', { name: /^Abrir .* a la derecha$/ })).toHaveCount(15);
+  await expect(launcher.getByRole('button', { name: /^Abrir / })).toHaveCount(15);
+  await expect(launcher.getByRole('button', { name: /a la izquierda/ })).toHaveCount(0);
   // Teams es global pero no está fijado por defecto: solo vive en Comunicación.
   await expect(launcher.getByRole('button', { name: 'Fijar Microsoft Teams en la barra lateral' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Servicios' }).getByRole('button', { name: 'Abrir Microsoft Teams' })).toHaveCount(0);
@@ -271,7 +273,7 @@ test('launcher agrupa por categorías, fija y desfija apps y abre apps no fijada
   await page.screenshot({ path: testInfo.outputPath('launcher.png') });
   // Buscar filtra.
   await launcher.getByRole('textbox', { name: 'Buscar aplicación' }).fill('stirl');
-  await expect(launcher.getByRole('button', { name: /^Abrir (?!.*a la derecha)/ })).toHaveCount(1);
+  await expect(launcher.getByRole('button', { name: /^Abrir / })).toHaveCount(1);
   await launcher.getByRole('textbox', { name: 'Buscar aplicación' }).fill('');
   // Desfijar n8n lo quita de la sidebar y se conserva en preferencias.
   await launcher.getByRole('button', { name: 'Quitar n8n Automations de la barra lateral' }).click();
@@ -762,10 +764,12 @@ test('borrar sesión cierra todas las vistas de esa aplicación sin afectar otra
 // --- Vista dividida -------------------------------------------------------------------------
 const nativeViews = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => !w.getParentWindow())!.contentView.children.map(v => ({ url: (v as any).webContents?.getURL() as string, visible: v.getVisible(), bounds: v.getBounds() })));
 const visibleViews = async () => (await nativeViews()).filter(v => v.visible);
-const visibleApps = async () => (await visibleViews()).map(v => v.url.split('/').pop()).sort();
+const appOf = (url: string) => { const path = new URL(url).pathname; return path.startsWith('/c/new') ? 'librechat' : path.split('/').pop(); };
+const visibleApps = async () => (await visibleViews()).map(v => appOf(v.url)).sort();
+const panelUrl = async () => new URL((await nativeViews()).find(v => v.url.includes('/c/new'))!.url);
 const splitState = () => page.evaluate(async () => { const s = await window.portal.snapshot(); return { split: s.split, preferences: s.preferences, panel: s.panel, active: s.active }; });
 async function openSplit() {
-  await page.getByRole('button', { name: 'Abrir panel lateral', exact: true }).click();
+  await page.getByRole('button', { name: 'Abrir asistente AMA IA', exact: true }).click();
   await expect.poll(async () => (await splitState()).split?.serviceId).toBe('librechat');
   await expect.poll(async () => (await visibleViews()).length).toBe(2);
   // La vista nativa llega al hueco del DOM tras un viaje IPC: esperar a que estén alineados.
@@ -782,30 +786,108 @@ const expectSameRect = (view: { x: number; y: number; width: number; height: num
 test('panel lateral abre LibreChat junto a la app activa, con la misma sesión y bounds iguales al DOM', async () => {
   await waitForPage();
   await openSplit();
-  await expect(page.getByRole('button', { name: 'Cerrar panel lateral', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Cerrar asistente AMA IA', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const { slot, panel, main } = await layoutNow();
-  expect(panel.url).toMatch(/\/librechat$/);
+  expect(panel.url).toMatch(/\/c\/new\?prompt=/);
   expect(main.url).toMatch(/\/huly$/);
   expectSameRect(panel.bounds, slot);
   expect(main.bounds.x + main.bounds.width + 6).toBe(panel.bounds.x);
-  expect(await app.evaluate(({ webContents }) => { const chats = webContents.getAllWebContents().filter(w => w.getURL().endsWith('/librechat')); return chats.length === 2 && chats[0].session === chats[1].session; })).toBe(true);
-  await expect(page.getByRole('combobox', { name: 'App del panel' })).toHaveValue('librechat');
+  expect(panel.bounds.x).toBeGreaterThan(main.bounds.x);
+  expect(await app.evaluate(({ webContents }) => { const chats = webContents.getAllWebContents().filter(w => w.getURL().endsWith('/librechat') || w.getURL().includes('/c/new')); return chats.length === 2 && chats[0].session === chats[1].session; })).toBe(true);
+  await expect(page.getByRole('combobox', { name: 'App del panel' })).toHaveCount(0);
+  await expect(page.locator('.split-header')).toContainText('AMA IA');
   await expect(page.getByRole('separator')).toHaveAttribute('aria-orientation', 'vertical');
 });
 
-test('panel lateral cambia de app con el selector y recuerda la última usada', async () => {
+test('panel lateral siempre abre AMA IA, también al reabrirlo', async () => {
   await openSplit();
-  await page.getByRole('combobox', { name: 'App del panel' }).selectOption('n8n');
-  await expect.poll(visibleApps).toEqual(['huly', 'n8n']);
-  await expect.poll(async () => (await splitState()).preferences.splitService).toBe('n8n');
-  expect((await splitState()).split?.serviceId).toBe('n8n');
-  const { slot, panel } = await layoutNow();
-  expectSameRect(panel.bounds, slot);
-  // El panel guarda el último servicio: reabrirlo usa n8n.
-  await page.getByRole('button', { name: 'Cerrar panel lateral', exact: true }).click();
+  await page.getByRole('button', { name: 'Cerrar asistente AMA IA', exact: true }).click();
   await expect.poll(async () => (await splitState()).split).toBeNull();
-  await page.getByRole('button', { name: 'Abrir panel lateral', exact: true }).click();
-  await expect.poll(async () => (await splitState()).split?.serviceId).toBe('n8n');
+  await page.getByRole('button', { name: 'Abrir asistente AMA IA', exact: true }).click();
+  await expect.poll(async () => (await splitState()).split?.serviceId).toBe('librechat');
+  expect(Object.keys((await splitState()).preferences)).not.toContain('splitService');
+});
+
+const libreTabs = () => page.evaluate(async () => (await window.portal.snapshot()).tabs.filter(tab => tab.serviceId === 'librechat').length);
+
+test('abrir el panel con AMA IA activa en el área principal pasa el área principal a la app anterior', async () => {
+  await switchApplication('n8n Automations', 'n8n 1');
+  await switchApplication('AMA IA', 'librechat 1');
+  const tabs = await libreTabs();
+  // En AMA IA el botón del encabezado no existe: se abre por IPC.
+  await page.evaluate(() => window.portal.splitOpen());
+  await expect.poll(async () => (await visibleViews()).length).toBe(2);
+  expect((await splitState()).active).toBe('n8n');
+  await expect.poll(visibleApps).toEqual(['librechat', 'n8n']);
+  expect(await libreTabs()).toBe(tabs);
+  // Cerrar el panel no cambia la app principal.
+  await page.getByRole('button', { name: 'Cerrar asistente AMA IA', exact: true }).click();
+  await expect.poll(async () => (await splitState()).split).toBeNull();
+  expect((await splitState()).active).toBe('n8n');
+});
+
+test('con el asistente abierto, pulsar AMA IA en la barra lo expande a pantalla completa con la misma conversación', async () => {
+  await openSplit();
+  const chat = (await panelUrl()).searchParams.get('prompt');
+  await page.getByRole('button', { name: 'Abrir AMA IA', exact: true }).click();
+  await expect.poll(async () => (await splitState()).split).toBeNull();
+  expect((await splitState()).active).toBe('librechat');
+  await expect.poll(visibleApps).toEqual(['librechat']);
+  expect(new URL((await visibleViews())[0].url).searchParams.get('prompt')).toBe(chat);
+});
+
+test('con el panel abierto, un enlace que apunta a AMA IA se carga en el panel y no abre pestaña', async () => {
+  await openSplit();
+  const tabs = await libreTabs();
+  // La vista de AMA IA del área principal (la más antigua) sigue viva y oculta.
+  await app.evaluate(async ({ webContents }) => webContents.getAllWebContents().filter(w => w.getURL().endsWith('/librechat')).sort((a, b) => a.id - b.id)[0].executeJavaScript("window.open('/librechat/chat/nuevo', '_blank')"));
+  await expect.poll(async () => (await visibleViews()).some(v => v.url.endsWith('/librechat/chat/nuevo'))).toBe(true);
+  expect((await splitState()).active).toBe('huly');
+  expect(await libreTabs()).toBe(tabs);
+});
+
+test('el botón AMA IA del encabezado solo aparece sobre otra app: no en AMA IA, launcher ni ajustes', async () => {
+  const open = page.getByRole('button', { name: 'Abrir asistente AMA IA', exact: true });
+  await expect(open).toBeVisible();
+  await expect(open).toHaveAttribute('aria-pressed', 'false');
+  await expect(open).toContainText('AMA IA');
+  await page.getByRole('button', { name: 'Ver todas las aplicaciones', exact: true }).click();
+  await expect(open).toHaveCount(0);
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click();
+  await expect(open).toHaveCount(0);
+  await page.getByRole('button', { name: 'Volver al servicio' }).click();
+  await expect(open).toBeVisible();
+  await switchApplication('AMA IA', 'librechat 1');
+  await expect(page.getByRole('button', { name: /asistente AMA IA/ })).toHaveCount(0);
+});
+
+test('abrir el asistente carga /c/new con el contexto de la página y sin enviarlo', async () => {
+  await openSplit();
+  await expect(page.getByRole('button', { name: 'Cerrar asistente AMA IA', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  const url = await panelUrl();
+  expect(url.pathname).toBe('/c/new');
+  expect(url.searchParams.get('prompt')).toBe(`Estoy en Huly Workspace, en la página «Página /huly» (http://127.0.0.1:${(server.address() as AddressInfo).port}/huly). `);
+  expect(url.searchParams.has('submit')).toBe(false);
+  expect(url.search).not.toContain('submit');
+});
+
+test('cambiar de app con el asistente abierto no recarga el panel', async () => {
+  await openSplit();
+  const before = (await panelUrl()).href;
+  await switchApplication('n8n Automations', 'n8n 1');
+  await waitForPage();
+  await expect.poll(visibleApps).toEqual(['librechat', 'n8n']);
+  expect((await panelUrl()).href).toBe(before);
+});
+
+test('"Nuevo chat sobre esta página" recarga el asistente con el contexto de la app actual', async () => {
+  await openSplit();
+  await switchApplication('n8n Automations', 'n8n 1');
+  await waitForPage();
+  await page.getByRole('button', { name: 'Nuevo chat sobre esta página', exact: true }).click();
+  await expect.poll(async () => (await panelUrl()).searchParams.get('prompt')).toBe(`Estoy en n8n Automations, en la página «Página /n8n» (http://127.0.0.1:${(server.address() as AddressInfo).port}/n8n). `);
+  expect((await panelUrl()).searchParams.has('submit')).toBe(false);
+  expect((await splitState()).active).toBe('n8n');
 });
 
 test('flechas sobre el separador redimensionan ambas vistas y persisten el ratio', async () => {
@@ -820,10 +902,11 @@ test('flechas sobre el separador redimensionan ambas vistas y persisten el ratio
   expect(after.main.bounds.width + 6 + after.panel.bounds.width).toBe(before.main.bounds.width + 6 + before.panel.bounds.width);
   const state = await splitState();
   expect(state.split!.ratio).toBeGreaterThan(ratioBefore);
-  expect(state.preferences.splitRatio).toBeCloseTo(state.split!.ratio, 10);
+  expect(state.preferences.assistantRatio).toBeCloseTo(state.split!.ratio, 10);
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
-  await expect.poll(async () => (await layoutNow()).panel?.bounds.width ?? Infinity).toBeLessThan(before.panel.bounds.width);
+  // Al 27 % la ventana de prueba ya abre en el mínimo de 320 px: se compara contra el ancho agrandado.
+  await expect.poll(async () => (await layoutNow()).panel?.bounds.width ?? Infinity).toBeLessThan(after.panel.bounds.width);
   await page.getByRole('separator').dblclick();
   await expect.poll(async () => (await splitState()).split!.ratio).toBeCloseTo(0.5, 2);
 });
@@ -846,8 +929,16 @@ test('arrastrar el divisor oculta las vistas, muestra capturas y al soltar aplic
   expect(Math.abs(after.panel.bounds.width - (before.panel.bounds.width + 140))).toBeLessThanOrEqual(2);
   expectSameRect(after.panel.bounds, after.slot);
   const state = await splitState();
-  expect(state.split!.ratio).toBeGreaterThan(0.38);
-  expect(state.preferences.splitRatio).toBeCloseTo(state.split!.ratio, 10);
+  expect(state.split!.ratio).toBeGreaterThan(0.27);
+  expect(state.preferences.assistantRatio).toBeCloseTo(state.split!.ratio, 10);
+});
+
+test('[panel antiguo] el asistente abre al 27 % aunque haya un splitRatio guardado del panel lateral antiguo', async () => {
+  await openSplit();
+  const state = await splitState();
+  expect(state.split!.ratio).toBe(0.27);
+  expect(state.preferences.assistantRatio).toBe(0.27);
+  expect(state.preferences).not.toHaveProperty('splitRatio');
 });
 
 test('el divisor respeta 320 px por lado y un clic sin mover no oculta las vistas', async () => {
@@ -865,13 +956,10 @@ test('el divisor respeta 320 px por lado y un clic sin mover no oculta las vista
 
 test('abrir el panel como pestaña lo cierra y activa esa app en el área principal', async () => {
   await openSplit();
-  await page.getByRole('combobox', { name: 'App del panel' }).selectOption('n8n');
-  await expect.poll(async () => (await splitState()).split?.serviceId).toBe('n8n');
   await page.getByRole('button', { name: 'Abrir como pestaña' }).click();
   await expect.poll(async () => (await splitState()).split).toBeNull();
-  await expect(page.getByTestId('n8n-tab-1')).toHaveAttribute('aria-selected', 'true');
-  expect((await splitState()).active).toBe('n8n');
-  await expect.poll(visibleApps).toEqual(['n8n']);
+  expect((await splitState()).active).toBe('librechat');
+  await expect.poll(visibleApps).toEqual(['librechat']);
   await expect(page.getByRole('separator')).toHaveCount(0);
 });
 
@@ -899,15 +987,6 @@ test('el panel se oculta bajo ajustes y launcher y vuelve al regresar', async ()
   await expect.poll(async () => (await visibleViews()).length).toBe(2);
 });
 
-test('el launcher abre cualquier app a la derecha', async () => {
-  await page.getByRole('button', { name: 'Ver todas las aplicaciones', exact: true }).click();
-  await page.getByRole('button', { name: 'Abrir n8n Automations a la derecha', exact: true }).click();
-  await expect.poll(async () => (await splitState()).split?.serviceId).toBe('n8n');
-  expect((await splitState()).panel).toBe('service');
-  await expect(page.getByRole('region', { name: 'Todas las aplicaciones' })).toHaveCount(0);
-  await expect.poll(visibleApps).toEqual(['huly', 'n8n']);
-});
-
 test('los comandos del panel validan sus argumentos en el proceso principal', async () => {
   const outcome = await page.evaluate(async () => {
     const portal = window.portal as any;
@@ -915,22 +994,26 @@ test('los comandos del panel validan sus argumentos en el proceso principal', as
     const result: Record<string, boolean> = {};
     result.closedResize = await rejects(() => portal.splitResize(0.5));
     result.closedCapture = await rejects(() => portal.splitCapture());
-    result.closedSet = await rejects(() => portal.splitSet('n8n'));
+    result.noSet = typeof portal.splitSet === 'undefined';
     result.closedToTab = await rejects(() => portal.splitToTab());
     result.badOpen = await rejects(() => portal.splitOpen('x'));
     result.nullOpen = await rejects(() => portal.splitOpen(null));
-    await portal.splitOpen('n8n');
-    result.badSet = await rejects(() => portal.splitSet('evil'));
+    result.otherApp = await rejects(() => portal.splitOpen('n8n'));
+    result.closedNewChat = await rejects(() => portal.splitNewChat());
+    await portal.splitOpen();
+    result.newChatArgs = await rejects(() => portal.splitNewChat('n8n'));
+    result.okNewChat = !(await rejects(() => portal.splitNewChat()));
     for (const bad of [NaN, Infinity, 5, 1, 0, -0.2, 'x', null, undefined, {}]) result['ratio:' + String(bad)] = await rejects(() => portal.splitResize(bad));
     result.badPersist = await rejects(() => portal.splitResize(0.5, 'yes'));
     result.badDrag = await rejects(() => portal.splitDrag('yes'));
     result.okRatio = !(await rejects(() => portal.splitResize(0.45)));
     return result;
   });
-  expect(Object.entries(outcome).filter(([key, value]) => key !== 'okRatio' && !value)).toEqual([]);
+  expect(Object.entries(outcome).filter(([key, value]) => key !== 'okRatio' && key !== 'okNewChat' && !value)).toEqual([]);
+  expect(outcome.okNewChat).toBe(true);
   expect(outcome.okRatio).toBe(true);
   // Sin persist el ratio solo se aplica: no se guarda.
-  expect((await splitState()).preferences.splitRatio).toBe(0.38);
+  expect((await splitState()).preferences.assistantRatio).toBe(0.27);
 });
 
 // ── Páginas propias ────────────────────────────────────────────────────────────
@@ -1077,7 +1160,7 @@ test('menú contextual: ofrece las acciones de una app global y oculta las vista
   await waitForPage();
   expect(await visibleViews()).toHaveLength(1);
   const menu = await rightClick('n8n Automations');
-  await expect(menu.getByRole('menuitem')).toHaveText(['Abrir', 'Abrir en pestaña nueva', 'Abrir a la derecha', 'Quitar de la barra']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Abrir', 'Abrir en pestaña nueva', 'Quitar de la barra']);
   // Anclado al icono: a su derecha y alineado verticalmente con él.
   const [icon, box] = [(await sideButton('n8n Automations').boundingBox())!, (await menu.boundingBox())!];
   expect(box.x).toBeGreaterThanOrEqual(icon.x + icon.width);
@@ -1109,12 +1192,6 @@ test('menú contextual: "Abrir" activa la app y "Abrir en pestaña nueva" añade
   await expect.poll(visibleApps).toEqual(['n8n']);
 });
 
-test('menú contextual: "Abrir a la derecha" abre el panel lateral con esa app', async () => {
-  await (await rightClick('n8n Automations')).getByRole('menuitem', { name: 'Abrir a la derecha' }).click();
-  await expect.poll(async () => (await splitState()).split?.serviceId).toBe('n8n');
-  await expect.poll(visibleApps).toEqual(['huly', 'n8n']);
-});
-
 test('menú contextual: "Quitar de la barra" solo aparece en apps fijadas y las desfija', async () => {
   await (await rightClick('n8n Automations')).getByRole('menuitem', { name: 'Quitar de la barra' }).click();
   await expect(sideButton('n8n Automations')).toHaveCount(0);
@@ -1123,7 +1200,7 @@ test('menú contextual: "Quitar de la barra" solo aparece en apps fijadas y las 
   await (await rightClick('Huly Workspace')).getByRole('menuitem', { name: 'Quitar de la barra' }).click();
   const menu = await rightClick('Huly Workspace');
   await expect(menu.getByRole('menuitem', { name: 'Quitar de la barra' })).toHaveCount(0);
-  await expect(menu.getByRole('menuitem')).toHaveText(['Abrir', 'Abrir en pestaña nueva', 'Abrir a la derecha']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Abrir', 'Abrir en pestaña nueva']);
 });
 
 test('menú contextual: se abre con Shift+F10, se recorre con flechas y Esc devuelve el foco al icono', async () => {
@@ -1149,7 +1226,7 @@ test('menú contextual: una página propia puede editarse y eliminarse (con conf
   const { saved } = await addCustomPage('Mi wiki', customUrl());
   await page.keyboard.press('Escape');
   const menu = await rightClick('Mi wiki');
-  await expect(menu.getByRole('menuitem')).toHaveText(['Abrir', 'Abrir en pestaña nueva', 'Abrir a la derecha', 'Quitar de la barra', 'Editar…', 'Eliminar']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Abrir', 'Abrir en pestaña nueva', 'Quitar de la barra', 'Editar…', 'Eliminar']);
   await menu.getByRole('menuitem', { name: 'Editar…' }).click();
   const launcher = page.getByRole('region', { name: 'Todas las aplicaciones' });
   const form = launcher.getByRole('form', { name: 'Editar página' });
@@ -1180,9 +1257,7 @@ test('menú contextual: también funciona sobre las tarjetas del launcher', asyn
   const launcher = page.getByRole('region', { name: 'Todas las aplicaciones' });
   await launcher.getByRole('button', { name: 'Abrir Microsoft Teams', exact: true }).click({ button: 'right' });
   const menu = menuFor('Microsoft Teams');
-  await expect(menu.getByRole('menuitem')).toHaveText(['Abrir', 'Abrir en pestaña nueva', 'Abrir a la derecha']);
-  await menu.getByRole('menuitem', { name: 'Abrir a la derecha' }).click();
-  await expect.poll(async () => (await splitState()).split?.serviceId).toBe('teams');
+  await expect(menu.getByRole('menuitem')).toHaveText(['Abrir', 'Abrir en pestaña nueva']);
 });
 
 test('menú contextual: overlay libera las vistas aunque el menú siga abierto y valida su argumento', async () => {

@@ -6,7 +6,7 @@ import { FIXED_APPS, type Service } from '../shared/contracts';
 gsap.registerPlugin(useGSAP);
 
 const MOTION = '(prefers-reduced-motion: no-preference)';
-export type MenuAction = 'open' | 'tab' | 'split' | 'unpin' | 'edit' | 'remove';
+export type MenuAction = 'open' | 'tab' | 'unpin' | 'edit' | 'remove';
 /** Zona del icono (o tarjeta) a la que se ancla el menú. */
 export interface MenuAnchor { left: number; top: number }
 
@@ -80,7 +80,6 @@ export function AppContextMenu({ service, pinned, anchor, onAction, onClose }: P
       </> : <>
         {item('open', 'Abrir')}
         {item('tab', 'Abrir en pestaña nueva')}
-        {item('split', 'Abrir a la derecha')}
         {(unpinnable || service.custom) && <div className="app-menu-separator" role="separator" />}
         {unpinnable && item('unpin', 'Quitar de la barra')}
         {service.custom && item('edit', 'Editar…')}
