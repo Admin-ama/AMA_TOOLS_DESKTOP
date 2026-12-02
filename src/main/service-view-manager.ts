@@ -451,8 +451,10 @@ export class ServiceViewManager {
     }
     if (!securedSessions.has(web.session)) {
       // Lo que permissions.ts concede (lo de Chrome) y solo desde el origen de la app o los del grupo; el resto, denegado.
-      // Sin vista asociada (service worker) rige la app de la sesión, sin micrófono ni cámara.
-      const serviceOf = (wc: Electron.WebContents | null) => (wc ? viewServices.get(wc) : undefined) ?? sessionApps.get(web.session);
+      // Sin vista asociada (service worker, ventana emergente) rige la app de la sesión, sin micrófono ni cámara.
+      // Se guarda la sesión, no `web`: esta vista puede cerrarse y la sesión sigue en uso (leer web.session entonces lanza "Object has been destroyed").
+      const session = web.session;
+      const serviceOf = (wc: Electron.WebContents | null) => (wc ? viewServices.get(wc) : undefined) ?? sessionApps.get(session);
       web.session.setPermissionRequestHandler((wc, permission, callback, details) => callback(permissionAllowed(serviceOf(wc), permission, details.requestingUrl, 'mediaTypes' in details ? details.mediaTypes : undefined)));
       web.session.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => permissionAllowed(serviceOf(wc), permission, requestingOrigin, details.mediaType ? [details.mediaType] : undefined));
       web.session.setDisplayMediaRequestHandler((_request, callback) => callback({})); // Compartir pantalla: no implementado.

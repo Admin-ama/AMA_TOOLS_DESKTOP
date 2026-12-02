@@ -1288,6 +1288,37 @@ test('las apps fuera de Microsoft también se presentan como Chrome (Huly no se 
   expect(await huly()).not.toMatch(/Electron|amatime-tools-desktop/);
 });
 
+test('un permiso consultado sin vista propia no tumba la app aunque la vista que abrió la sesión ya se cerró', async () => {
+  await page.evaluate(() => window.portal.activate('huly'));
+  await expect(page.getByTestId('huly-tab-1')).toHaveAttribute('aria-selected', 'true');
+  const hulyViews = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(w => w.getURL().endsWith('/huly')).length);
+  await expect.poll(hulyViews).toBe(1);
+  type Probe = { __session?: import('electron').Session; __errors?: string[] };
+  await app.evaluate(({ webContents }) => {
+    const probe = globalThis as Probe;
+    probe.__session = webContents.getAllWebContents().find(w => w.getURL().endsWith('/huly'))!.session;
+    probe.__errors = [];
+    // Con un oyente propio Electron no muestra el diálogo "A JavaScript error occurred in the main process".
+    process.on('uncaughtException', error => probe.__errors!.push(String(error)));
+  });
+  // Se cierra la única pestaña de Huly: la vista que aseguró la sesión queda destruida, la sesión sigue viva.
+  const tab = await page.evaluate(async () => (await window.portal.snapshot()).tabs.find(item => item.serviceId === 'huly')!.id);
+  await page.evaluate(id => window.portal.closeTab(id), tab);
+  await expect.poll(hulyViews).toBe(0);
+  // Una página de esa sesión sin vista registrada (como un service worker o una ventana emergente) consulta un permiso.
+  const url = await page.evaluate(async () => (await window.portal.snapshot()).services.find(service => service.id === 'huly')!.url);
+  const state = await app.evaluate(async ({ WebContentsView }, target) => {
+    const view = new WebContentsView({ webPreferences: { session: (globalThis as Probe).__session } });
+    try {
+      await view.webContents.loadURL(target);
+      return await view.webContents.executeJavaScript(`navigator.permissions.query({ name: 'notifications' }).then(status => status.state)`) as string;
+    } finally { view.webContents.close(); }
+  }, url);
+  expect(await app.evaluate(() => (globalThis as Probe).__errors)).toEqual([]);
+  // Rige la app de la sesión: Huly es del catálogo y recibe los avisos.
+  expect(state).toBe('granted');
+});
+
 test('Microsoft 365: el launcher agrupa las apps nuevas por categoría y Copilot va fijado bajo LibreChat', async () => {
   const pinned = await page.evaluate(async () => (await window.portal.snapshot()).preferences.pinned);
   expect(pinned.slice(0, 2)).toEqual(['librechat', 'copilot']);
