@@ -14,7 +14,7 @@ import { fetchFavicon } from './favicon';
 import { isZoomPercent } from '../shared/zoom';
 import { assetPath } from './assets';
 import { readPreferences, reorderPinned, savePreferences } from './preferences';
-import { ServiceViewManager } from './service-view-manager';
+import { ServiceViewManager, attachPageMenu } from './service-view-manager';
 import { CursorTracker } from './cursor-tracker';
 import { autoUpdater } from 'electron-updater';
 import { UpdateController, type UpdateBackend } from './update-controller';
@@ -76,6 +76,7 @@ async function createWindow() {
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.webContents.on('will-attach-webview', event => event.preventDefault());
   window.webContents.on('zoom-changed', () => window.webContents.setZoomFactor(1));
+  attachPageMenu(window.webContents, window); // Campos propios (Ajustes, búsqueda); el resto del shell ya tiene sus menús.
   let updates: UpdateController;
   const notice = new UpdateNoticeWindow(window, () => updates.snooze());
   const tooltip = new TooltipWindow(window, () => preferences.theme);

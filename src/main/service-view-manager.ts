@@ -1,4 +1,4 @@
-import { WebContentsView, app, session, shell, type BrowserWindow } from 'electron';
+import { Menu, WebContentsView, app, clipboard, session, shell, type BaseWindow, type BrowserWindow } from 'electron';
 import { existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { createDownloadOrganizer } from './download-organizer';
@@ -12,6 +12,7 @@ import { isZoomPercent, PAGE_ZOOM } from '../shared/zoom';
 import { allowInternalCertificate, ignoresCertificateErrors, originWithoutPort, pushSocketFilter } from './certificate-policy';
 import { persistentCookie } from './session-cookies';
 import { mirrorChange, syncHost } from './cookie-bridge';
+import { pageMenu } from './page-context-menu';
 
 /** `painted`: ya tuvo su primer dom-ready (o falló, o pasó el tope): hasta entonces el DOM muestra "Abriendo…" debajo. */
 interface Entry { view: WebContentsView; disposed: boolean; failed: boolean; painted: boolean }
@@ -35,6 +36,25 @@ app.on('before-quit', event => {
   flushed = true;
   void Promise.allSettled([...storedSessions].map(stored => stored.cookies.flushStore())).finally(() => app.quit());
 });
+
+/** Electron no trae menú del botón derecho: sin esto no hay copiar, pegar ni sugerencias de ortografía en ninguna app. */
+export function attachPageMenu(web: Electron.WebContents, window: BaseWindow) {
+  web.on('context-menu', (_event, params) => {
+    const on = (run: () => void) => () => { if (!web.isDestroyed()) run(); };
+    const template = pageMenu(params, {
+      replace: word => on(() => web.replaceMisspelling(word))(),
+      learn: word => on(() => web.session.addWordToSpellCheckerDictionary(word))(),
+      undo: on(() => web.undo()), redo: on(() => web.redo()),
+      cut: on(() => web.cut()), copy: on(() => web.copy()), paste: on(() => web.paste()), pastePlain: on(() => web.pasteAndMatchStyle()),
+      selectAll: on(() => web.selectAll()),
+      copyText: text => clipboard.writeText(text),
+      copyImage: on(() => web.copyImageAt(params.x, params.y)),
+    });
+    if (template.length === 0 || window.isDestroyed()) return;
+    // Sin x/y: se abre bajo el puntero (las coordenadas del evento son de la vista, no de la ventana).
+    Menu.buildFromTemplate(template).popup({ window, frame: params.frame ?? undefined, sourceType: params.menuSourceType });
+  });
+}
 
 export class ServiceViewManager {
   private views = new Map<string, Entry>();
@@ -437,6 +457,7 @@ export class ServiceViewManager {
       } else callback(false);
     });
     viewServices.set(web, service);
+    attachPageMenu(web, this.window);
     // WORKAROUND n8n (ver certificate-policy.ts): el push wss:// no pasa por certificate-error ni el nginx acepta el Origin con puerto.
     if (service.id === 'n8n' && ignoresCertificateErrors(service.url)) {
       try {
@@ -526,6 +547,7 @@ export class ServiceViewManager {
     web.on('did-create-window', child => {
       const popup = child.webContents;
       child.setMenu(null);
+      attachPageMenu(popup, child);
       const popupGuard = (event: Electron.Event, target: string) => { if (!allowedNavigation(target, service) && !popupAllowed(target)) event.preventDefault(); };
       popup.on('will-navigate', popupGuard);
       popup.on('will-redirect', popupGuard);
