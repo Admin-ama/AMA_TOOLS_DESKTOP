@@ -6,6 +6,19 @@ import { SERVICES } from './policy';
 import { MAX_DESKTOP_APPS, MAX_DESKTOP_APP_NAME, validAumid } from './desktop-apps';
 import { isZoomPercent, PAGE_ZOOM } from '../shared/zoom';
 
+/** Ids que salieron del catálogo y su reemplazo: lo guardado con el id antiguo (fijadas, recordar sesión, zoom) pasa al nuevo. */
+export const LEGACY_APP_IDS: Readonly<Record<string, AppId>> = { metabase: 'superset' };
+const migrateId = (id: unknown) => typeof id === 'string' && Object.hasOwn(LEGACY_APP_IDS, id) ? LEGACY_APP_IDS[id] : id;
+/** Lista de ids: cada id antiguo pasa al nuevo (los duplicados los quita la normalización). */
+function migratePinned(input: unknown): unknown { return Array.isArray(input) ? input.map(migrateId) : input; }
+/** Mapa por id: la clave antigua pasa a la nueva, salvo que ya exista la nueva (gana la nueva). */
+function migrateKeyed(input: unknown): unknown {
+  if (!input || typeof input !== 'object') return input;
+  const migrated: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input)) { const id = migrateId(key) as string; if (id === key || !Object.hasOwn(input, id)) migrated[id] = value; }
+  return migrated;
+}
+
 /** `ids`: catálogo vigente (globales + páginas propias); lo desconocido se descarta. Las fijas van siempre primero; el resto, en el orden del usuario. */
 export function normalizePinned(input: unknown, ids: readonly AppId[] = GLOBAL_APP_IDS): AppId[] {
   const chosen = Array.isArray(input) ? [...new Set(input)].filter((id): id is AppId => ids.some(known => known === id)) : DEFAULT_PINNED.filter(id => ids.includes(id));
@@ -54,18 +67,19 @@ function syncGroupRemember(remember: Record<AppId, boolean>): Record<AppId, bool
 }
 export function normalizePreferences(input: unknown): Preferences {
   const source = input && typeof input === 'object' ? input as Record<string, unknown> : {};
-  const remember = source.remember && typeof source.remember === 'object' ? source.remember as Record<string, unknown> : {};
+  const migratedRemember = migrateKeyed(source.remember);
+  const remember = migratedRemember && typeof migratedRemember === 'object' ? migratedRemember as Record<string, unknown> : {};
   const customApps = normalizeCustomApps(source.customApps);
   const ids: AppId[] = [...GLOBAL_APP_IDS, ...customApps.map(app => app.id)];
   return {
     theme: source.theme === 'light' ? 'light' : 'dark',
     remember: syncGroupRemember(Object.fromEntries(ids.map(id => [id, Object.hasOwn(remember, id) && typeof remember[id] === 'boolean' ? remember[id] : true]))),
-    pinned: normalizePinned(source.pinned, ids),
+    pinned: normalizePinned(migratePinned(source.pinned), ids),
     desktopApps: normalizeDesktopApps(source.desktopApps),
     customApps,
     // Clave nueva: el splitRatio guardado por el panel lateral antiguo (0.38 o más) no se hereda.
     assistantRatio: normalizeSplitRatio(source.assistantRatio),
-    zoom: normalizeZoom(source.zoom, ids),
+    zoom: normalizeZoom(migrateKeyed(source.zoom), ids),
   };
 }
 export async function readPreferences(file: string): Promise<Preferences> {

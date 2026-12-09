@@ -6,13 +6,13 @@ import amaBotLogo from '../../images/ama-bot-cuadrado.svg';
 import amaAppLogo from '../../images/icon_144x144.png';
 import stirlingLogo from '../../images/stirling.png';
 import bukLogo from '../../images/buk_logo.jpg';
-import metabaseLogo from '../../images/metabase-logo.svg';
+import supersetLogo from '../../images/superset.png';
 import { AmaBot } from './AmaBot';
 import { EmailAiLogo } from './EmailAiLogo';
 import { MicrosoftLogo, isMicrosoftLogo } from './microsoft-logos';
 
-const icons = { huly: IconCalendarEvent, n8n: IconGitBranch, librechat: IconMessageCircle2, portal: IconServerCog, emailai: IconMailAi, stirling: IconFileTypePdf, teams: IconBrandTeams, costeador: IconCalculator, buk: IconUsersGroup, metabase: IconChartBar } as const;
-const sidebarLogos: Record<string, string> = { huly: hulyLogo, n8n: n8nLogo, librechat: amaBotLogo, portal: amaAppLogo, stirling: stirlingLogo, buk: bukLogo, metabase: metabaseLogo };
+const icons = { huly: IconCalendarEvent, n8n: IconGitBranch, librechat: IconMessageCircle2, portal: IconServerCog, emailai: IconMailAi, stirling: IconFileTypePdf, teams: IconBrandTeams, costeador: IconCalculator, buk: IconUsersGroup, superset: IconChartBar } as const;
+const sidebarLogos: Record<string, string> = { huly: hulyLogo, n8n: n8nLogo, librechat: amaBotLogo, portal: amaAppLogo, stirling: stirlingLogo, buk: bukLogo, superset: supersetLogo };
 const known = (id: AppId): id is keyof typeof icons => Object.hasOwn(icons, id);
 
 /** Icono pequeño (pestañas, ajustes): el de la app, la favicon de una página propia o un mundo genérico. */

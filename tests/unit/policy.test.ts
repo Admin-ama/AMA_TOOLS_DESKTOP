@@ -11,7 +11,7 @@ describe('registro y aislamiento', () => {
       'https://teams.microsoft.com/v2/',
       'https://m365.cloud.microsoft/', 'https://outlook.office.com/mail/', 'https://amatime.sharepoint.com/',
       'https://make.powerautomate.com/', 'https://forms.cloud.microsoft/', 'https://julio-sepulveda-costeo-bulk-copacki.vercel.app/', 'https://amatime.buk.cl/users/sign_in',
-      'http://metabase.172.16.8.73.sslip.io/'
+      'http://172.16.8.73:8088/'
     ]);
   });
   it('cada servicio pertenece a una categoría válida y cada categoría tiene servicios', () => {
@@ -111,7 +111,7 @@ describe('catálogo de Microsoft 365', () => {
     const order = (category: string) => SERVICES.filter(s => s.category === category).map(s => s.id);
     expect(order('control')).toEqual(['librechat', 'copilot', 'buk']);
     expect(order('comunicacion')).toEqual(['teams', 'outlook']);
-    expect(order('operacion')).toEqual(['huly', 'sharepoint', 'metabase']);
+    expect(order('operacion')).toEqual(['huly', 'sharepoint', 'superset']);
     expect(order('amatime')).toEqual(['portal', 'costeador']);
   });
   it('GLOBAL_APP_IDS coincide con el catálogo', () => { expect([...GLOBAL_APP_IDS]).toEqual(SERVICES.map(s => s.id)); });
@@ -193,7 +193,7 @@ describe('ventanas nuevas dentro del grupo Microsoft', () => {
 describe('enlaces que abren ventana nueva (target=_blank)', () => {
   const source = (id: string) => SERVICES.find(s => s.id === id)!;
   it('un enlace a otra app del catálogo se abre en la pestaña de esa app, no en el navegador', () => {
-    expect(windowAction('http://metabase.172.16.8.73.sslip.io/question/42', source('librechat'), SERVICES)).toEqual({ kind: 'tab', app: 'metabase' });
+    expect(windowAction('http://172.16.8.73:8088/superset/dashboard/1/', source('librechat'), SERVICES)).toEqual({ kind: 'tab', app: 'superset' });
     expect(windowAction('http://172.16.8.73:8087/workbench/amatime/tracker/AMA-1', source('librechat'), SERVICES)).toEqual({ kind: 'tab', app: 'huly' });
     expect(windowAction('https://amatime.sharepoint.com/sites/IT/Shared%20Documents/Registro.xlsx', source('librechat'), SERVICES)).toEqual({ kind: 'tab', app: 'sharepoint' });
     expect(windowAction('https://amatime.buk.cl/empleados/1', source('huly'), SERVICES)).toEqual({ kind: 'tab', app: 'buk' });
@@ -207,8 +207,8 @@ describe('enlaces que abren ventana nueva (target=_blank)', () => {
     expect(windowAction('http://172.16.8.73:8087/x', source('huly'), SERVICES)).toEqual({ kind: 'tab', app: 'huly' });
     expect(windowAction('https://amatime.sharepoint.com/:w:/r/sites/x/doc.docx', source('outlook'), SERVICES)).toEqual({ kind: 'tab', app: 'sharepoint' });
   });
-  it('el login OAuth sigue en ventana emergente aunque su origen sea el de otra app (MCP de Metabase en AMA IA)', () => {
-    expect(windowAction('http://metabase.172.16.8.73.sslip.io/oauth/authorize?response_type=code&client_id=mcp', source('librechat'), SERVICES)).toEqual({ kind: 'popup' });
+  it('el login OAuth sigue en ventana emergente aunque su origen sea el de otra app (MCP de una app en AMA IA)', () => {
+    expect(windowAction('http://172.16.8.73:8088/oauth/authorize?response_type=code&client_id=mcp', source('librechat'), SERVICES)).toEqual({ kind: 'popup' });
     expect(windowAction('https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x&response_type=code', source('librechat'), SERVICES)).toEqual({ kind: 'popup' });
     expect(windowAction('https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x', source('n8n'), SERVICES)).toEqual({ kind: 'popup' });
     expect(windowAction('about:blank', source('n8n'), SERVICES)).toEqual({ kind: 'popup' });
@@ -271,9 +271,9 @@ describe('ventanas emergentes de login (OAuth)', () => {
     for (const url of ['https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x', 'https://github.com/login/oauth/authorize', 'http://172.16.8.73:8000/authorize', 'about:blank']) expect(popupAllowed(url), url).toBe(true);
     for (const url of ['http://evil.test/', 'https://user:pw@login.microsoftonline.com/x', 'http://u:p@172.16.8.73/', 'javascript:alert(1)', 'file:///C:/Windows/', 'data:text/html,x', 'about:srcdoc', 'not a url']) expect(popupAllowed(url), url).toBe(false);
   });
-  it('los nombres sslip.io/nip.io que apuntan a la red interna cuentan como red interna (login OAuth del MCP de Metabase en Dokploy)', () => {
-    for (const url of ['http://metabase.172.16.8.73.sslip.io/oauth/authorize?response_type=code&client_id=x', 'http://metabase-172-16-8-73.sslip.io/', 'http://172.16.8.73.nip.io:8080/login', 'http://a.b.172.16.8.20.sslip.io/', 'https://metabase.172.16.8.73.sslip.io/']) expect(popupAllowed(url), url).toBe(true);
-    for (const url of ['http://metabase.172.16.9.73.sslip.io/', 'http://metabase.172.16.8.256.sslip.io/', 'http://172.16.8.73.sslip.io.evil.test/', 'http://172.16.8.73.evil.test/', 'http://evil-1172-16-8-73.sslip.io/', 'http://evil.1172.16.8.73.sslip.io/', 'http://172-16.8-73.sslip.io/', 'http://u:p@metabase.172.16.8.73.sslip.io/', 'http://sslip.io/', 'http://172.16.8.73.example.io/']) expect(popupAllowed(url), url).toBe(false);
+  it('los nombres sslip.io/nip.io que apuntan a la red interna cuentan como red interna (login OAuth de un MCP publicado en Dokploy)', () => {
+    for (const url of ['http://app.172.16.8.73.sslip.io/oauth/authorize?response_type=code&client_id=x', 'http://app-172-16-8-73.sslip.io/', 'http://172.16.8.73.nip.io:8080/login', 'http://a.b.172.16.8.20.sslip.io/', 'https://app.172.16.8.73.sslip.io/']) expect(popupAllowed(url), url).toBe(true);
+    for (const url of ['http://app.172.16.9.73.sslip.io/', 'http://app.172.16.8.256.sslip.io/', 'http://172.16.8.73.sslip.io.evil.test/', 'http://172.16.8.73.evil.test/', 'http://evil-1172-16-8-73.sslip.io/', 'http://evil.1172.16.8.73.sslip.io/', 'http://172-16.8-73.sslip.io/', 'http://u:p@app.172.16.8.73.sslip.io/', 'http://sslip.io/', 'http://172.16.8.73.example.io/']) expect(popupAllowed(url), url).toBe(false);
   });
   it('solo una petición OAuth (response_type y client_id) va a ventana emergente; los enlaces normales, al navegador del sistema', () => {
     for (const url of ['https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x&response_type=code', 'https://github.com/login/oauth/authorize?response_type=code&client_id=y&redirect_uri=z']) expect(isOAuthRequest(url), url).toBe(true);
@@ -298,24 +298,35 @@ describe('Buk (RRHH)', () => {
   });
 });
 
-describe('Metabase (BI en Dokploy)', () => {
-  const metabase = () => SERVICES.find(service => service.id === 'metabase')!;
-  it('es una app de Operación en su nombre sslip.io de la red interna, sin grupo ni administrador', () => {
-    expect(metabase()).toEqual({ id: 'metabase', name: 'Metabase', shortName: 'Metabase', category: 'operacion', url: 'http://metabase.172.16.8.73.sslip.io/', sessionSharedWith: ['librechat'] });
-    expect(GLOBAL_APP_IDS).toContain('metabase');
+describe('Superset (BI)', () => {
+  const superset = () => SERVICES.find(service => service.id === 'superset')!;
+  /** Catálogo mínimo con una app de host propio que comparte sesión con AMA IA (el catálogo real no tiene ninguna). */
+  const bridged = () => [...SERVICES, { id: 'bi', name: 'BI', shortName: 'BI', category: 'operacion' as const, url: 'http://bi.172.16.8.73.sslip.io/', sessionSharedWith: ['librechat'] }];
+  it('es una app de Operación en la IP interna con su puerto, sin grupo, administrador ni sesión compartida', () => {
+    expect(superset()).toEqual({ id: 'superset', name: 'Superset', shortName: 'Superset', category: 'operacion', url: 'http://172.16.8.73:8088/' });
+    expect(GLOBAL_APP_IDS).toContain('superset');
   });
-  it('comparte su sesión con AMA IA: el login OAuth del MCP de Metabase usa la cuenta de la pestaña', () => {
-    expect(sessionBridges(SERVICES).map(({ source, target }) => [source.id, target.id])).toEqual([['metabase', 'librechat']]);
+  it('ninguna app del catálogo comparte sesión con otra: Superset y AMA IA son el mismo host (las cookies ignoran el puerto)', () => {
+    expect(sessionBridges(SERVICES)).toEqual([]);
+    expect(sessionBridges(SERVICES.map(service => service.id === 'superset' ? { ...service, sessionSharedWith: ['librechat'] } : service))).toEqual([]);
+  });
+  it('un puente de sesión une los hosts distintos: origen → destino', () => {
+    expect(sessionBridges(bridged()).map(({ source, target }) => [source.id, target.id])).toEqual([['bi', 'librechat']]);
   });
   it('sin puente si ambas apps viven en el mismo host (sus cookies se mezclarían) o el destino no existe', () => {
-    const same = SERVICES.map(service => ({ ...service, url: `http://127.0.0.1:9/${service.id}` }));
+    const same = bridged().map(service => ({ ...service, url: `http://127.0.0.1:9/${service.id}` }));
     expect(sessionBridges(same)).toEqual([]);
-    expect(sessionBridges(SERVICES.filter(service => service.id !== 'librechat'))).toEqual([]);
+    expect(sessionBridges(bridged().filter(service => service.id !== 'librechat'))).toEqual([]);
   });
-  it('navega solo dentro de su origen y tiene su propia partición', () => {
-    expect(allowedNavigation('http://metabase.172.16.8.73.sslip.io/dashboard/1', metabase())).toBe(true);
-    for (const url of ['https://metabase.172.16.8.73.sslip.io/', 'http://otro.172.16.8.73.sslip.io/', 'http://172.16.8.73:3000/', 'https://login.microsoftonline.com/']) expect(allowedNavigation(url, metabase()), url).toBe(false);
-    expect(partitionFor('metabase', true)).toBe('persist:amatime-metabase');
+  it('navega solo dentro de su origen (http, IP y puerto) y tiene su propia partición', () => {
+    expect(allowedNavigation('http://172.16.8.73:8088/superset/dashboard/1/', superset())).toBe(true);
+    for (const url of ['https://172.16.8.73:8088/', 'http://172.16.8.73:8087/', 'http://172.16.8.73/', 'http://172.16.8.73:3000/', 'https://login.microsoftonline.com/']) expect(allowedNavigation(url, superset()), url).toBe(false);
+    expect(partitionFor('superset', true)).toBe('persist:amatime-superset');
+  });
+  it('un enlace de AMA IA a un dashboard abre la pestaña de Superset; un login OAuth sigue en ventana emergente', () => {
+    const librechat = SERVICES.find(service => service.id === 'librechat')!;
+    expect(windowAction('http://172.16.8.73:8088/superset/dashboard/1/', librechat, SERVICES)).toEqual({ kind: 'tab', app: 'superset' });
+    expect(windowAction('http://172.16.8.73:8088/oauth/authorize?response_type=code&client_id=mcp', librechat, SERVICES)).toEqual({ kind: 'popup' });
   });
 });
 

@@ -1,7 +1,8 @@
 /**
- * Sesión compartida entre dos particiones para un solo host (p. ej. Metabase dentro de AMA IA).
- * La ventana OAuth que abre AMA IA corre en la partición de AMA IA, así que la cookie de login de Metabase
- * se refleja ahí desde la pestaña de Metabase (que manda) y un login hecho en esa ventana vuelve a la pestaña.
+ * Sesión compartida entre dos particiones para un solo host (p. ej. una app cuyo MCP, dentro de AMA IA, inicia sesión con la cuenta de su pestaña).
+ * La ventana OAuth que abre AMA IA corre en la partición de AMA IA, así que la cookie de login de la app
+ * se refleja ahí desde su pestaña (que manda) y un login hecho en esa ventana vuelve a la pestaña.
+ * Hoy ninguna app del catálogo lo usa: solo sirve con un host propio, distinto del de AMA IA (las cookies ignoran el puerto).
  */
 export type BridgeCookie = Pick<Electron.Cookie, 'name' | 'value' | 'path' | 'secure' | 'httpOnly' | 'session' | 'sameSite'> & { domain?: string; hostOnly?: boolean; expirationDate?: number };
 /** Lo que se usa de session.cookies. */
@@ -51,7 +52,7 @@ export async function syncHost(from: CookieJar, to: CookieJar, host: string): Pr
 
 /**
  * Refleja en `to` un cambio de una cookie del host. Con `removals` false solo se copian altas:
- * el login hecho en la ventana OAuth llega a la pestaña, pero borrar la sesión de AMA IA no cierra la de Metabase.
+ * el login hecho en la ventana OAuth llega a la pestaña, pero borrar la sesión de AMA IA no cierra la de la app.
  * Lo que `to` ya tiene igual no se reescribe: así el reflejo de vuelta no rebota sin fin.
  */
 export async function mirrorChange(to: CookieJar, host: string, cookie: BridgeCookie, cause: ChangeCause, removed: boolean, removals: boolean): Promise<'set' | 'removed' | 'skip'> {

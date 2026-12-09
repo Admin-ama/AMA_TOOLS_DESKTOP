@@ -5,10 +5,10 @@ import path from 'node:path';
 
 describe('preferencias sin secretos', () => {
   it('usa tema oscuro y particiones persistentes por defecto', () => {
-    expect(normalizePreferences(null)).toEqual({ theme: 'dark', remember: { huly: true, n8n: true, librechat: true, portal: true, emailai: true, stirling: true, teams: true, copilot: true, outlook: true, sharepoint: true, powerautomate: true, forms: true, costeador: true, buk: true, metabase: true }, pinned: ['librechat', 'copilot', 'buk', 'huly', 'metabase'], desktopApps: [], customApps: [], assistantRatio: 0.27, zoom: {} });
+    expect(normalizePreferences(null)).toEqual({ theme: 'dark', remember: { huly: true, n8n: true, librechat: true, portal: true, emailai: true, stirling: true, teams: true, copilot: true, outlook: true, sharepoint: true, powerautomate: true, forms: true, costeador: true, buk: true, superset: true }, pinned: ['librechat', 'copilot', 'buk', 'huly', 'superset'], desktopApps: [], customApps: [], assistantRatio: 0.27, zoom: {} });
   });
   it('acepta solo valores booleanos y temas conocidos', () => {
-    expect(normalizePreferences({ theme: 'light', remember: { huly: false, n8n: 'false' }, password: 'secret' })).toEqual({ theme: 'light', remember: { ...{ huly: true, n8n: true, librechat: true, portal: true, emailai: true, stirling: true, teams: true, copilot: true, outlook: true, sharepoint: true, powerautomate: true, forms: true, costeador: true, buk: true, metabase: true }, huly: false }, pinned: ['librechat', 'copilot', 'buk', 'huly', 'metabase'], desktopApps: [], customApps: [], assistantRatio: 0.27, zoom: {} });
+    expect(normalizePreferences({ theme: 'light', remember: { huly: false, n8n: 'false' }, password: 'secret' })).toEqual({ theme: 'light', remember: { ...{ huly: true, n8n: true, librechat: true, portal: true, emailai: true, stirling: true, teams: true, copilot: true, outlook: true, sharepoint: true, powerautomate: true, forms: true, costeador: true, buk: true, superset: true }, huly: false }, pinned: ['librechat', 'copilot', 'buk', 'huly', 'superset'], desktopApps: [], customApps: [], assistantRatio: 0.27, zoom: {} });
     expect(normalizePreferences({ theme: 'injected' }).theme).toBe('dark');
   });
   it('recuerda el zoom de cada app: solo apps conocidas y porcentajes válidos (el 100% no se guarda)', () => {
@@ -20,11 +20,32 @@ describe('preferencias sin secretos', () => {
   });
   it('sin apps configurables quedan solo las fijas; si el campo no es una lista, el valor por defecto', () => {
     expect(normalizePreferences({ pinned: [] }).pinned).toEqual(['librechat', 'copilot', 'buk']);
-    expect(normalizePreferences({ pinned: 'huly' }).pinned).toEqual(['librechat', 'copilot', 'buk', 'huly', 'metabase']);
+    expect(normalizePreferences({ pinned: 'huly' }).pinned).toEqual(['librechat', 'copilot', 'buk', 'huly', 'superset']);
   });
-  it('una instalación nueva fija AMA IA, Copilot, Buk, Huly y Metabase; quien ya tiene preferencias conserva las suyas', () => {
-    expect(normalizePreferences(null).pinned).toEqual(['librechat', 'copilot', 'buk', 'huly', 'metabase']);
+  it('una instalación nueva fija AMA IA, Copilot, Buk, Huly y Superset; quien ya tiene preferencias conserva las suyas', () => {
+    expect(normalizePreferences(null).pinned).toEqual(['librechat', 'copilot', 'buk', 'huly', 'superset']);
     expect(normalizePreferences({ pinned: ['portal', 'n8n'] }).pinned).toEqual(['librechat', 'copilot', 'buk', 'portal', 'n8n']);
+  });
+});
+
+describe('migración de ids antiguos del catálogo', () => {
+  it('metabase salió del catálogo: sus fijadas, recordar sesión y zoom pasan a superset', () => {
+    const migrated = normalizePreferences({ pinned: ['portal', 'metabase', 'n8n'], remember: { metabase: false }, zoom: { metabase: 120 } });
+    expect(migrated.pinned).toEqual(['librechat', 'copilot', 'buk', 'portal', 'superset', 'n8n']);
+    expect(migrated.remember.superset).toBe(false);
+    expect(migrated.zoom).toEqual({ superset: 120 });
+    expect(JSON.stringify(migrated)).not.toContain('metabase');
+  });
+  it('si conviven metabase y superset gana superset, sin duplicados', () => {
+    const migrated = normalizePreferences({ pinned: ['metabase', 'superset', 'huly'], remember: { metabase: false, superset: true }, zoom: { metabase: 120, superset: 90 } });
+    expect(migrated.pinned).toEqual(['librechat', 'copilot', 'buk', 'superset', 'huly']);
+    expect(migrated.remember.superset).toBe(true);
+    expect(migrated.zoom).toEqual({ superset: 90 });
+    expect(normalizePreferences({ pinned: ['superset', 'metabase'] }).pinned.filter(id => id === 'superset')).toHaveLength(1);
+  });
+  it('sin ids antiguos no cambia nada y los valores inválidos siguen descartándose', () => {
+    expect(normalizePreferences({ pinned: ['huly'], zoom: { huly: 120 } })).toMatchObject({ pinned: ['librechat', 'copilot', 'buk', 'huly'], zoom: { huly: 120 } });
+    expect(normalizePreferences({ remember: { metabase: 'no' }, zoom: { metabase: 999 } })).toMatchObject({ remember: { superset: true }, zoom: {} });
   });
 });
 
@@ -99,7 +120,7 @@ describe('páginas del usuario en preferencias', () => {
     const ghost = 'custom-ffffffff-0000-0000-0000-000000000000';
     const result = normalizePreferences({ customApps: [app], pinned: [ghost, id, 'evil'], remember: { [ghost]: false, [id]: false, evil: false } });
     expect(result.pinned).toEqual(['librechat', 'copilot', 'buk', id]);
-    expect(Object.keys(result.remember)).toEqual(['huly', 'n8n', 'librechat', 'portal', 'emailai', 'stirling', 'teams', 'copilot', 'outlook', 'sharepoint', 'powerautomate', 'forms', 'costeador', 'buk', 'metabase', id]);
+    expect(Object.keys(result.remember)).toEqual(['huly', 'n8n', 'librechat', 'portal', 'emailai', 'stirling', 'teams', 'copilot', 'outlook', 'sharepoint', 'powerautomate', 'forms', 'costeador', 'buk', 'superset', id]);
   });
   it('Teams es una app global: se puede fijar y recordar', () => {
     expect(normalizePreferences({ pinned: ['teams'], remember: { teams: false } })).toMatchObject({ pinned: ['librechat', 'copilot', 'buk', 'teams'], remember: { teams: false } });

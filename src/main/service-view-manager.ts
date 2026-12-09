@@ -229,7 +229,7 @@ export class ServiceViewManager {
   }
 
   /**
-   * Sesión compartida (cookie-bridge): la ventana OAuth que abre `target` (el MCP de Metabase en AMA IA) usa la cuenta de la pestaña de `source`.
+   * Sesión compartida (cookie-bridge): la ventana OAuth que abre `target` (p. ej. el MCP de la app en AMA IA) usa la cuenta de la pestaña de `source`.
    * Al arrancar, `target` recibe las cookies del host que tiene la pestaña; después, la pestaña manda en altas y bajas
    * y un login hecho en la ventana OAuth vuelve a la pestaña. Se escuchan ambas particiones (recordar sesión sí/no); solo actúa la vigente.
    */
@@ -531,7 +531,7 @@ export class ServiceViewManager {
       if (action.kind === 'popup') return { action: 'allow', overrideBrowserWindowOptions: { parent: this.window, autoHideMenuBar: true, backgroundColor: '#ffffff', minimizable: false, title: service.name } };
       // Enlaces "Descargar" a PDF (target=_blank): bajar el archivo en vez de abrir una pestaña vacía.
       if (action.kind === 'download') web.downloadURL(details.url);
-      // Enlaces de esta app, de su grupo o de otra app del catálogo (Metabase o un documento de SharePoint citado por AMA IA): pestaña de esa app.
+      // Enlaces de esta app, de su grupo o de otra app del catálogo (p. ej. un dashboard de Superset o un documento de SharePoint citado por AMA IA): pestaña de esa app.
       else if (action.kind === 'tab') hooks.openWindow(details.url, web, action.app);
       // Cualquier otro sitio https, en el navegador del usuario.
       else if (action.kind === 'browser') void shell.openExternal(details.url).catch(error => console.warn(`[${service.id}] no se pudo abrir el enlace en el navegador:`, String(error)));

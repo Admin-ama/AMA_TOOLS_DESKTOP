@@ -45,13 +45,13 @@ test.beforeEach(async ({}, testInfo) => {
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Missing server port');
-  const config = Object.fromEntries(['huly', 'n8n', 'librechat', 'portal', 'emailai', 'stirling', 'teams', 'copilot', 'outlook', 'sharepoint', 'powerautomate', 'forms', 'costeador', 'buk', 'metabase'].map(id => [id, `http://127.0.0.1:${address.port}/${id}`]));
-  // [otro origen]: Metabase en otro puerto; como en producción, no comparte origen con las demás apps.
+  const config = Object.fromEntries(['huly', 'n8n', 'librechat', 'portal', 'emailai', 'stirling', 'teams', 'copilot', 'outlook', 'sharepoint', 'powerautomate', 'forms', 'costeador', 'buk', 'superset'].map(id => [id, `http://127.0.0.1:${address.port}/${id}`]));
+  // [otro origen]: Superset en otro puerto; como en producción, no comparte origen con las demás apps.
   if (testInfo.title.includes('[otro origen]')) {
-    const other = createServer((_req, res) => { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end('<html lang="es"><head><title>Metabase</title></head><body>ok</body></html>'); });
+    const other = createServer((_req, res) => { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end('<html lang="es"><head><title>Superset</title></head><body>ok</body></html>'); });
     otherServer = other;
     await new Promise<void>(resolve => other.listen(0, '127.0.0.1', resolve));
-    config.metabase = `http://127.0.0.1:${(other.address() as AddressInfo).port}/metabase`;
+    config.superset = `http://127.0.0.1:${(other.address() as AddressInfo).port}/superset`;
   }
   await writeFile(path.join(directory, 'services.json'), JSON.stringify(config));
   await writeFile(path.join(directory, 'installed.json'), '[]');
@@ -240,12 +240,12 @@ test('zoom valida IPC y respeta los límites', async () => {
   await expect(page.getByRole('button', { name: 'Restablecer zoom' })).toBeDisabled();
 });
 
-test('[instalación] una instalación nueva fija AMA IA, Copilot, Buk, Huly y Metabase en la barra lateral', async () => {
+test('[instalación] una instalación nueva fija AMA IA, Copilot, Buk, Huly y Superset en la barra lateral', async () => {
   const nav = page.getByRole('navigation', { name: 'Servicios' });
   const order = await nav.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('data-tooltip')));
-  expect(order).toEqual(['AMA IA', 'Copilot M365', 'Buk', 'Huly Workspace', 'Metabase']);
-  expect(await page.evaluate(async () => (await window.portal.snapshot()).preferences.pinned)).toEqual(['librechat', 'copilot', 'buk', 'huly', 'metabase']);
-  await expect(nav.getByRole('button', { name: 'Abrir Metabase' }).locator('img.service-logo-metabase')).toHaveCount(1);
+  expect(order).toEqual(['AMA IA', 'Copilot M365', 'Buk', 'Huly Workspace', 'Superset']);
+  expect(await page.evaluate(async () => (await window.portal.snapshot()).preferences.pinned)).toEqual(['librechat', 'copilot', 'buk', 'huly', 'superset']);
+  await expect(nav.getByRole('button', { name: 'Abrir Superset' }).locator('img.service-logo-superset')).toHaveCount(1);
 });
 
 test('el botón de aplicaciones reemplaza al logo en la parte superior de la sidebar', async () => {
@@ -1327,7 +1327,7 @@ test('Microsoft 365: el launcher agrupa las apps nuevas por categoría y Copilot
   const launcher = page.getByRole('region', { name: 'Todas las aplicaciones' });
   const names = (heading: string) => launcher.locator('.launcher-category').filter({ has: page.getByRole('heading', { name: heading, exact: true }) }).locator('.launcher-name').allTextContents();
   expect(await names('Control')).toEqual(['AMA IA', 'Copilot M365', 'Buk']);
-  expect(await names('Operación')).toEqual(['Huly Workspace', 'SharePoint', 'Metabase']);
+  expect(await names('Operación')).toEqual(['Huly Workspace', 'SharePoint', 'Superset']);
   expect(await names('Comunicación')).toEqual(['Microsoft Teams', 'Outlook']);
   expect(await names('Automatización y herramientas')).toEqual(['n8n Automations', 'Email Category AI', 'Stirling PDF', 'Power Automate', 'Microsoft Forms']);
 });
@@ -1777,9 +1777,9 @@ test('el login OAuth en ventana emergente (Connect de n8n, MCP de LibreChat) se 
   await expect.poll(async () => (await popups()).length).toBe(1);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && !w.webContents.isDestroyed() && w.getParentWindow() && !/#(tooltip|update-notice)$/.test(w.webContents.getURL()))!.close());
   await expect.poll(async () => (await popups()).length).toBe(0);
-  // El MCP de Metabase (Dokploy) autoriza en http con un nombre sslip.io que apunta a la red interna: también abre ventana.
+  // Un MCP publicado en Dokploy autoriza en http con un nombre sslip.io que apunta a la red interna: también abre ventana.
   await app.evaluate(({ webContents }) => webContents.getAllWebContents().find(w => w.getURL().endsWith('/huly'))!
-    .executeJavaScript("window.open('http://metabase.172.16.8.73.sslip.io/oauth/authorize?response_type=code&client_id=mcp', '_blank', 'noopener,noreferrer')", true));
+    .executeJavaScript("window.open('http://app.172.16.8.73.sslip.io/oauth/authorize?response_type=code&client_id=mcp', '_blank', 'noopener,noreferrer')", true));
   await expect.poll(async () => (await popups()).length).toBe(1);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && !w.webContents.isDestroyed() && w.getParentWindow() && !/#(tooltip|update-notice)$/.test(w.webContents.getURL()))!.close());
   await expect.poll(async () => (await popups()).length).toBe(0);
@@ -1801,17 +1801,17 @@ test('el login OAuth en ventana emergente (Connect de n8n, MCP de LibreChat) se 
   expect(await popups()).toHaveLength(0);
 });
 
-test('un enlace a otra app del catálogo (Metabase citado por AMA IA) se abre en su pestaña, no en el navegador [otro origen]', async () => {
+test('un enlace a otra app del catálogo (Superset citado por AMA IA) se abre en su pestaña, no en el navegador [otro origen]', async () => {
   await switchApplication('AMA IA', 'librechat 1');
-  const metabase = await page.evaluate(async () => (await window.portal.snapshot()).services.find(service => service.id === 'metabase')!.url);
+  const superset = await page.evaluate(async () => (await window.portal.snapshot()).services.find(service => service.id === 'superset')!.url);
   await app.evaluate(({ shell }) => {
     const opened: string[] = [];
     (globalThis as { __opened?: string[] }).__opened = opened;
     shell.openExternal = async (url: string) => { opened.push(url); };
   });
-  const link = new URL('/question/42', metabase).href;
+  const link = new URL('/superset/dashboard/1/', superset).href;
   await app.evaluate(({ webContents }, target) => webContents.getAllWebContents().find(w => w.getURL().endsWith('/librechat'))!.executeJavaScript(`window.open(${JSON.stringify(target)}, '_blank')`, true), link);
-  await expect(page.getByTestId('metabase-tab-1')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('superset-tab-1')).toHaveAttribute('aria-selected', 'true');
   await expect.poll(() => app.evaluate(({ webContents }, target) => webContents.getAllWebContents().some(w => w.getURL() === target), link)).toBe(true);
   expect(await app.evaluate(() => (globalThis as { __opened?: string[] }).__opened)).toEqual([]);
 });

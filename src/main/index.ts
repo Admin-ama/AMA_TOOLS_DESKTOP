@@ -144,7 +144,7 @@ async function createWindow() {
   const manager = new ServiceViewManager(window, services, preferences, () => {
     publish();
   });
-  // El login OAuth del MCP de Metabase (en AMA IA) usa la cuenta abierta en la pestaña de Metabase.
+  // Apps con sessionSharedWith: el login OAuth de su MCP (en AMA IA) usa la cuenta abierta en su pestaña. El catálogo actual no declara ninguna.
   manager.shareSessions();
   const target = probeTarget(services);
   // Sin red interna la app no funciona: la sonda decide si las vistas pueden mostrarse o crearse.

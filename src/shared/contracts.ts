@@ -1,5 +1,5 @@
 /** Apps globales del catálogo (código); las páginas del usuario tienen ids `custom-<uuid>`. */
-export const GLOBAL_APP_IDS = ['huly', 'n8n', 'librechat', 'portal', 'emailai', 'stirling', 'teams', 'copilot', 'outlook', 'sharepoint', 'powerautomate', 'forms', 'costeador', 'buk', 'metabase'] as const;
+export const GLOBAL_APP_IDS = ['huly', 'n8n', 'librechat', 'portal', 'emailai', 'stirling', 'teams', 'copilot', 'outlook', 'sharepoint', 'powerautomate', 'forms', 'costeador', 'buk', 'superset'] as const;
 export type AppId = string;
 export const STARTUP_SERVICE: AppId = 'librechat';
 export type Theme = 'dark' | 'light';
@@ -17,8 +17,8 @@ export type CategoryId = typeof CATEGORIES[number]['id'] | 'mine';
 export const MINE_CATEGORY = { id: 'mine', label: 'Mis páginas' } as const;
 /** Siempre fijadas, primero y en este orden; el usuario no puede quitarlas. */
 export const FIXED_APPS: readonly AppId[] = ['librechat', 'copilot', 'buk'];
-/** Fijadas en una instalación nueva (sin preferencias guardadas): las fijas, Huly y Metabase. Quien ya tiene preferencias conserva las suyas. */
-export const DEFAULT_PINNED: readonly AppId[] = [...FIXED_APPS, 'huly', 'metabase'];
+/** Fijadas en una instalación nueva (sin preferencias guardadas): las fijas, Huly y Superset. Quien ya tiene preferencias conserva las suyas. */
+export const DEFAULT_PINNED: readonly AppId[] = [...FIXED_APPS, 'huly', 'superset'];
 export interface AppAdmin { name: string; email: string }
 export interface Service {
   id: AppId; name: string; shortName: string; category: CategoryId; url: string;

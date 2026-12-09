@@ -24,9 +24,8 @@ export const SERVICES: Service[] = [
   { id: 'forms', name: 'Microsoft Forms', shortName: 'Forms', category: 'automatizacion', url: 'https://forms.cloud.microsoft/', group: 'microsoft' },
   { id: 'costeador', name: 'Costeador', shortName: 'Costeador', category: 'amatime', url: 'https://julio-sepulveda-costeo-bulk-copacki.vercel.app/', admin: { name: 'Julio Sepúlveda', email: 'jsepulveda@amatime.com' } },
   { id: 'buk', name: 'Buk', shortName: 'Buk', category: 'control', url: 'https://amatime.buk.cl/users/sign_in' },
-  // Metabase publicado en Dokploy: nombre sslip.io que resuelve a 172.16.8.73 (solo red interna o VPN).
-  // El MCP de Metabase en AMA IA inicia sesión por OAuth con la cuenta abierta en esta pestaña.
-  { id: 'metabase', name: 'Metabase', shortName: 'Metabase', category: 'operacion', url: 'http://metabase.172.16.8.73.sslip.io/', sessionSharedWith: ['librechat'] },
+  // Apache Superset (BI) en la IP interna, puerto 8088. Sin sessionSharedWith: comparte host (172.16.8.73) con AMA IA y las cookies ignoran el puerto.
+  { id: 'superset', name: 'Superset', shortName: 'Superset', category: 'operacion', url: 'http://172.16.8.73:8088/' },
 ];
 /**
  * Pares de sesión compartida: las cookies del host de `source` se reflejan en la sesión de `target`, donde corre su ventana OAuth
@@ -93,8 +92,8 @@ const internalWeb = (value: string) => {
   } catch { return false; }
 };
 /**
- * Nombre de DNS comodín (sslip.io, nip.io) que resuelve a una IP de la red interna, como el Metabase publicado en Dokploy:
- * `metabase.172.16.8.73.sslip.io` o `metabase-172-16-8-73.sslip.io`. Solo cuenta para ventanas emergentes;
+ * Nombre de DNS comodín (sslip.io, nip.io) que resuelve a una IP de la red interna, como un servicio publicado en Dokploy:
+ * `app.172.16.8.73.sslip.io` o `app-172-16-8-73.sslip.io`. Solo cuenta para ventanas emergentes;
  * certificados y descargas siguen exigiendo la IP literal.
  */
 const INTERNAL_ALIAS = /^(?:[a-z0-9.-]*[.-])?172([.-])16\1[8]\1(\d{1,3})\.(?:sslip|nip)\.io$/;

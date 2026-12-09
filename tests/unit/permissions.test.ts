@@ -5,7 +5,7 @@ import { CHROME_DEFAULTS, CHROME_PROMPTS, permissionAllowed, permissionsFor, san
 const svc = (id: string) => SERVICES.find(s => s.id === id)!;
 const teams = svc('teams');
 const origins = ['https://teams.microsoft.com/v2/', 'https://teams.cloud.microsoft/', 'https://eu.teams.microsoft.com/', 'https://outlook.office.com/mail/', 'https://m365.cloud.microsoft/', 'https://amatime.sharepoint.com/', 'https://forms.cloud.microsoft/'];
-const INTERNAL = ['huly', 'n8n', 'librechat', 'stirling', 'metabase'];
+const INTERNAL = ['huly', 'n8n', 'librechat', 'stirling', 'superset'];
 const wiki = customService({ id: 'custom-0a1b2c3d-aaaa', name: 'Wiki', url: 'https://wiki.com/' });
 /** Origen desde el que pide cada app: el suyo (las del grupo Microsoft, cualquiera del grupo). */
 const own = (service: { url: string }) => service.url;
