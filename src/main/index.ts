@@ -33,6 +33,7 @@ import { commandAllowedWhileBlocked, BLOCKED_MESSAGE } from './network-gate';
 import { SPLASH, splashReady } from './splash';
 import { insecureInternalOrigins } from './certificate-policy';
 import { sanitizeUserAgent } from './permissions';
+import { titleBarColors } from './title-bar';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 const taskbarDetails = windowsAppDetails(app.isPackaged, process.execPath, app.getAppPath(), process.resourcesPath, path.join(__dirname, '../assets/amatime.ico'));
@@ -68,7 +69,7 @@ async function createWindow() {
     icon: path.join(__dirname, '../assets/amatime.ico'),
     width: 1280, height: 820, minWidth: 900, minHeight: 600,
     show: false, title: 'Amatime OS', backgroundColor: '#020617',
-    titleBarStyle: 'hidden', titleBarOverlay: { color: '#0b1222', symbolColor: '#94a3b8', height: SHELL_LAYOUT.headerHeight - 1 },
+    titleBarStyle: 'hidden', titleBarOverlay: { ...titleBarColors(preferences.theme), height: SHELL_LAYOUT.headerHeight - 1 },
     webPreferences: { preload: path.join(__dirname, '../preload/index.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, zoomFactor: 1 },
   });
   if (process.platform === 'win32') window.setAppDetails(taskbarDetails);
@@ -253,7 +254,7 @@ async function createWindow() {
           if (args[0] !== 'dark' && args[0] !== 'light') throw new Error('Tema inválido');
           preferences.theme = args[0];
           nativeTheme.themeSource = args[0];
-          window.setTitleBarOverlay({ color: args[0] === 'dark' ? '#0b1222' : '#ffffff', symbolColor: args[0] === 'dark' ? '#94a3b8' : '#475569' });
+          window.setTitleBarOverlay(titleBarColors(args[0]));
           await savePreferences(preferencesFile, preferences);
           break;
         }
