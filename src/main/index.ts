@@ -69,7 +69,7 @@ async function createWindow() {
     icon: path.join(__dirname, '../assets/amatime.ico'),
     width: 1280, height: 820, minWidth: 900, minHeight: 600,
     show: false, title: 'Amatime OS', backgroundColor: '#020617',
-    titleBarStyle: 'hidden', titleBarOverlay: { ...titleBarColors(preferences.theme), height: SHELL_LAYOUT.headerHeight - 1 },
+    titleBarStyle: 'hidden', titleBarOverlay: { ...titleBarColors(preferences.theme, 'loading'), height: SHELL_LAYOUT.headerHeight - 1 },
     webPreferences: { preload: path.join(__dirname, '../preload/index.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, zoomFactor: 1 },
   });
   if (process.platform === 'win32') window.setAppDetails(taskbarDetails);
@@ -118,7 +118,12 @@ async function createWindow() {
   const splashLimits = testing ? { ...SPLASH, minMs: Number(process.env.AMA_TEST_SPLASH_MS) || 400 } : SPLASH;
   let splash: SplashPhase = 'loading';
   const splashTimers: NodeJS.Timeout[] = [];
-  const finishSplash = () => { if (splash === 'done') return; splash = 'done'; manager.endSplash(); };
+  const finishSplash = () => {
+    if (splash === 'done') return;
+    splash = 'done';
+    manager.endSplash();
+    if (!window.isDestroyed()) window.setTitleBarOverlay(titleBarColors(preferences.theme, splash));
+  };
   const evaluateSplash = () => {
     if (splash !== 'loading' || !network) return;
     if (!splashReady({ elapsedMs: Date.now() - splashStart, network: network.status, startup: manager.hasLoaded(STARTUP_SERVICE) ? 'ready' : 'loading' }, splashLimits)) return;
@@ -254,7 +259,7 @@ async function createWindow() {
           if (args[0] !== 'dark' && args[0] !== 'light') throw new Error('Tema inválido');
           preferences.theme = args[0];
           nativeTheme.themeSource = args[0];
-          window.setTitleBarOverlay(titleBarColors(args[0]));
+          window.setTitleBarOverlay(titleBarColors(args[0], splash));
           await savePreferences(preferencesFile, preferences);
           break;
         }
